@@ -35,7 +35,7 @@ class MainActivity : Activity() {
 private class GameView(context: Context) : FrameLayout(context) {
     private val glView = GLSurfaceView(context)
     private val scene = CityRenderer()
-    private val hud = JoystickHud(context) { x, y -> scene.setJoystick(x, y) }
+    private val hud = JoystickHud(context) { x, y, run -> scene.setJoystick(x, y, run) }
     init {
         glView.setEGLContextClientVersion(2)
         glView.setRenderer(scene)
@@ -47,7 +47,7 @@ private class GameView(context: Context) : FrameLayout(context) {
     fun resumeGame() = glView.onResume()
 }
 
-private class JoystickHud(context: Context, private val onMove: (Float, Float) -> Unit) : View(context) {
+private class JoystickHud(context: Context, private val onMove: (Float, Float, Boolean) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
     private val radius get() =  sixtyFive * density
@@ -55,6 +55,10 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float) -
     private var stickX = 0f
     private var stickY = 0f
     private var active = false
+    private var running = false
+    private var runPointer = false
+    private val runX get() = width - 88f * density
+    private val runY get() = height - 100f * density
     private val centerX get() = 100f * density
     private val centerY get() = height - 105f * density
 
@@ -69,35 +73,55 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float) -
         paint.style = Paint.Style.FILL
         paint.color = Color.argb(185, 235, 240, 245)
         canvas.drawCircle(centerX + stickX * radius * 0.62f, centerY + stickY * radius * 0.62f, radius * 0.38f, paint)
+        paint.color = Color.argb(if (running) 220 else 135, 35, 45, 58)
+        canvas.drawCircle(runX, runY, 48f * density, paint)
         paint.color = Color.WHITE
+        paint.textSize = 14f * density
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText("KOŞ", runX, runY + 5f * density, paint)
+        paint.textAlign = Paint.Align.LEFT
         paint.textSize = 12f * density
         canvas.drawText("HAREKET", centerX - 28f * density, centerY + radius + 20f * density, paint)
+    }
+
+    private fun updateStick(dx: Float, dy: Float): Boolean {
+        val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        val scale = (length / radius).coerceAtMost(1f)
+        stickX = dx / length * scale
+        stickY = dy / length * scale
+        onMove(stickX, stickY, running)
+        invalidate()
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val dx = event.x - centerX
         val dy = event.y - centerY
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN && (dx * dx + dy * dy) > radius * radius * 2.2f) return false
+            MotionEvent.ACTION_DOWN -> {
+                if (event.x > width * 0.68f && event.y > height * 0.58f) {
+                    runPointer = true; running = true; onMove(stickX, stickY, true); invalidate(); return true
+                }
+                if ((dx * dx + dy * dy) > radius * radius * 2.2f) return false
                 active = true
-                val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-                val scale = (length / radius).coerceAtMost(1f)
-                stickX = dx / length * scale
-                stickY = dy / length * scale
-                onMove(stickX, stickY)
-                invalidate()
+                updateStick(dx, dy)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (runPointer) return true
+                if (!active) return false
+                updateStick(dx, dy)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                active = false
-                stickX = 0f; stickY = 0f
-                onMove(0f, 0f)
+                if (runPointer) { runPointer = false; running = false }
+                if (active) { active = false; stickX = 0f; stickY = 0f }
+                onMove(stickX, stickY, running)
                 invalidate()
                 return true
             }
         }
-        return active
+        return active || runPointer
     }
 }
 
@@ -106,6 +130,9 @@ private class CityRenderer : GLSurfaceView.Renderer {
     @Volatile private var playerZ = 1f
     @Volatile private var joystickX = 0f
     @Volatile private var joystickY = 0f
+    @Volatile private var isRunning = false
+    private var gaitPhase = 0f
+    private var facingAngle = 0f
     private var program = 0
     private var positionHandle = 0
     private var colorHandle = 0
@@ -125,7 +152,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
     )
     private val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(vertices); position(0) }
 
-    fun setJoystick(x: Float, y: Float) { joystickX = x; joystickY = y }
+    fun setJoystick(x: Float, y: Float, run: Boolean) { joystickX = x; joystickY = y; isRunning = run }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.48f, 0.72f, 0.88f, 1f)
@@ -147,12 +174,20 @@ private class CityRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        playerX = (playerX + joystickX * 0.075f).coerceIn(-10f, 10f)
-        playerZ = (playerZ + joystickY * 0.075f).coerceIn(-8f, 18f)
+        val inputPower = sqrt(joystickX * joystickX + joystickY * joystickY).coerceAtMost(1f)
+        val speed = if (isRunning) 0.12f else 0.065f
+        playerX = (playerX + joystickX * speed).coerceIn(-10f, 10f)
+        playerZ = (playerZ + joystickY * speed).coerceIn(-8f, 18f)
+        if (inputPower > 0.08f) {
+            facingAngle = kotlin.math.atan2(joystickX, -joystickY)
+            gaitPhase += if (isRunning) 0.34f else 0.19f
+        }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val x = playerX; val z = playerZ
-        // Third-person follow camera, similar in feel to classic open-world mobile games.
-        Matrix.setLookAtM(view, 0, x, 7.5f, z + 11f, x, 0.5f, z - 5f, 0f, 1f, 0f)
+        // Third-person camera follows behind the character's facing direction.
+        val camX = x - kotlin.math.sin(facingAngle) * 11f
+        val camZ = z - kotlin.math.cos(facingAngle) * 11f
+        Matrix.setLookAtM(view, 0, camX, 7.5f, camZ, x, 0.65f, z, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
         GLES20.glUseProgram(program)
         vertexBuffer.position(0)
@@ -170,9 +205,17 @@ private class CityRenderer : GLSurfaceView.Renderer {
             cube(bx,h+0.04f,bz,2.85f,0.12f,3.25f,0.28f,0.31f,0.34f)
             for (floor in 0 until (h/0.8f).toInt()) cube(bx,0.5f+floor*0.8f,bz+1.615f,0.42f,0.34f,0.035f,0.22f,0.72f,0.88f)
         }
-        // Original placeholder player model; not a GTA character or copied asset.
-        cube(x,0.58f,z,0.62f,1.05f,0.42f,0.12f,0.22f,0.82f)
-        cube(x,1.28f,z,0.42f,0.42f,0.42f,0.88f,0.65f,0.48f)
+        // Original low-poly character with procedural walk/run gait.
+        val moving = inputPower > 0.08f
+        val stride = if (isRunning) 0.42f else 0.23f
+        val swing = if (moving) kotlin.math.sin(gaitPhase) * stride else 0f
+        val bob = if (moving) kotlin.math.abs(kotlin.math.sin(gaitPhase * 2f)) * (if (isRunning) 0.10f else 0.035f) else 0f
+        cube(x,0.60f + bob,z,0.48f,0.72f,0.30f,0.10f,0.22f,0.78f)
+        cube(x,1.13f + bob,z,0.34f,0.34f,0.34f,0.88f,0.65f,0.48f)
+        cube(x - 0.14f,0.22f,z + swing,0.17f,0.48f,0.19f,0.12f,0.14f,0.20f)
+        cube(x + 0.14f,0.22f,z - swing,0.17f,0.48f,0.19f,0.12f,0.14f,0.20f)
+        cube(x - 0.32f,0.66f + bob,z - swing * 0.75f,0.15f,0.48f,0.16f,0.88f,0.65f,0.48f)
+        cube(x + 0.32f,0.66f + bob,z + swing * 0.75f,0.15f,0.48f,0.16f,0.88f,0.65f,0.48f)
     }
 
     private fun cube(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float) {
