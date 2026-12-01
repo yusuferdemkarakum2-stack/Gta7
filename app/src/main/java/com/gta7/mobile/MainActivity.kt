@@ -100,7 +100,7 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float, B
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (event.x > width * 0.68f && event.y > height * 0.58f) {
-                    runPointer = true; running = true; onMove(stickX, stickY, true); invalidate(); return true
+                    runPointer = true; running = !running; onMove(stickX, stickY, running); invalidate(); return true
                 }
                 if ((dx * dx + dy * dy) > radius * radius * 2.2f) return false
                 active = true
@@ -114,7 +114,7 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float, B
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (runPointer) { runPointer = false; running = false }
+                if (runPointer) { runPointer = false }
                 if (active) { active = false; stickX = 0f; stickY = 0f }
                 onMove(stickX, stickY, running)
                 invalidate()
