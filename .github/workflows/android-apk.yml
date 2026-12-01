@@ -20,11 +20,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Build both debug APKs
         run: gradle assembleDebug
-      - name: Upload APK
+      - name: Upload GTA 7 APK
         uses: actions/upload-artifact@v4
         with:
           name: gta7-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload GTA Chat APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gta-chat-debug-apk
+          path: chatapp/build/outputs/apk/debug/chatapp-debug.apk
           if-no-files-found: error
