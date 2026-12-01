@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: gta-chat-server
+    runtime: node
+    plan: free
+    rootDir: chat-server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
