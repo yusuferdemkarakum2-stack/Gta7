@@ -13,7 +13,18 @@ app.get("/health", (_req, res) => res.status(200).send("ok"));
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server, path: "/ws" });
 
+function broadcastPresence() {
+  const users = [...wss.clients]
+    .filter((client) => client.readyState === WebSocket.OPEN && client.username)
+    .map((client) => client.username);
+  const payload = JSON.stringify({ type: "presence", count: users.length, users });
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) client.send(payload);
+  }
+}
+
 wss.on("connection", (socket) => {
+  socket.username = "";
   socket.send(JSON.stringify({ type: "system", text: "Connected to GTA Chat server" }));
 
   socket.on("message", (raw) => {
@@ -26,11 +37,22 @@ wss.on("connection", (socket) => {
       return;
     }
 
+    if (message.type === "join") {
+      const username = typeof message.username === "string"
+        ? message.username.trim().slice(0, 32)
+        : "";
+      if (!username) return;
+      socket.username = username;
+      broadcastPresence();
+      socket.send(JSON.stringify({ type: "system", text: "Hoş geldin, " + username }));
+      return;
+    }
+
     if (message.type !== "chat" || typeof message.text !== "string") return;
     const text = message.text.trim().slice(0, 2000);
-    const username = typeof message.username === "string"
+    const username = socket.username || (typeof message.username === "string"
       ? message.username.trim().slice(0, 32)
-      : "Misafir";
+      : "Misafir");
     if (!text) return;
 
     const outgoing = JSON.stringify({
@@ -44,6 +66,8 @@ wss.on("connection", (socket) => {
       if (client.readyState === WebSocket.OPEN) client.send(outgoing);
     }
   });
+  socket.on("close", () => broadcastPresence());
+  socket.on("error", () => broadcastPresence());
 });
 
 const port = Number(process.env.PORT) || 10000;
