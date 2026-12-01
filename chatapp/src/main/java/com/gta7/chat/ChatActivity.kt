@@ -154,6 +154,7 @@ class ChatActivity : Activity() {
                     connectButton.isEnabled = true
                     connectButton.text = "Bağlantıyı kes"
                     status.text = "Sunucuya bağlı • @$name"
+                    webSocket.send(JSONObject().put("type", "join").put("username", name).toString())
                     addMessage("Bağlantı kuruldu. Mesajların bu sunucuya bağlı kullanıcılara yayınlanır.")
                 }
             }
@@ -211,6 +212,13 @@ class ChatActivity : Activity() {
                     val text = data.optString("text", "")
                     val time = data.optString("sentAt", "")
                     addMessage("$name: $text\n$time")
+                }
+                "presence" -> {
+                    val count = data.optInt("count", 0)
+                    val users = data.optJSONArray("users")
+                    val names = if (users == null) "" else (0 until users.length())
+                        .joinToString(", ") { users.optString(it) }
+                    status.text = "Çevrimiçi: $count" + if (names.isNotBlank()) " • $names" else ""
                 }
                 "system" -> addMessage(data.optString("text", "Sunucu mesajı"))
                 "error" -> addMessage("Hata: ${data.optString("text")}")
