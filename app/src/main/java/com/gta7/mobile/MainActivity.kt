@@ -176,10 +176,13 @@ private class CityRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         val inputPower = sqrt(joystickX * joystickX + joystickY * joystickY).coerceAtMost(1f)
         val speed = if (isRunning) 0.12f else 0.065f
-        playerX = (playerX + joystickX * speed).coerceIn(-10f, 10f)
-        playerZ = (playerZ + joystickY * speed).coerceIn(-8f, 18f)
+        // Camera-relative movement, as in a classic third-person action game.
+        val moveX = kotlin.math.cos(facingAngle) * joystickX + kotlin.math.sin(facingAngle) * joystickY
+        val moveZ = -kotlin.math.sin(facingAngle) * joystickX + kotlin.math.cos(facingAngle) * joystickY
+        playerX = (playerX + moveX * speed).coerceIn(-10f, 10f)
+        playerZ = (playerZ + moveZ * speed).coerceIn(-8f, 18f)
         if (inputPower > 0.08f) {
-            facingAngle = kotlin.math.atan2(joystickX, -joystickY)
+            facingAngle = kotlin.math.atan2(moveX, -moveZ)
             gaitPhase += if (isRunning) 0.34f else 0.19f
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -205,22 +208,44 @@ private class CityRenderer : GLSurfaceView.Renderer {
             cube(bx,h+0.04f,bz,2.85f,0.12f,3.25f,0.28f,0.31f,0.34f)
             for (floor in 0 until (h/0.8f).toInt()) cube(bx,0.5f+floor*0.8f,bz+1.615f,0.42f,0.34f,0.035f,0.22f,0.72f,0.88f)
         }
-        // Original low-poly character with procedural walk/run gait.
+        // Detailed original low-poly 3D character, with a clear front and readable silhouette.
         val moving = inputPower > 0.08f
-        val stride = if (isRunning) 0.42f else 0.23f
-        val swing = if (moving) kotlin.math.sin(gaitPhase) * stride else 0f
-        val bob = if (moving) kotlin.math.abs(kotlin.math.sin(gaitPhase * 2f)) * (if (isRunning) 0.10f else 0.035f) else 0f
-        cube(x,0.60f + bob,z,0.48f,0.72f,0.30f,0.10f,0.22f,0.78f)
-        cube(x,1.13f + bob,z,0.34f,0.34f,0.34f,0.88f,0.65f,0.48f)
-        cube(x - 0.14f,0.22f,z + swing,0.17f,0.48f,0.19f,0.12f,0.14f,0.20f)
-        cube(x + 0.14f,0.22f,z - swing,0.17f,0.48f,0.19f,0.12f,0.14f,0.20f)
-        cube(x - 0.32f,0.66f + bob,z - swing * 0.75f,0.15f,0.48f,0.16f,0.88f,0.65f,0.48f)
-        cube(x + 0.32f,0.66f + bob,z + swing * 0.75f,0.15f,0.48f,0.16f,0.88f,0.65f,0.48f)
+        val stride = if (isRunning) 0.62f else 0.34f
+        val legSwing = if (moving) kotlin.math.sin(gaitPhase) * stride else 0f
+        val armSwing = if (moving) -legSwing * 0.78f else 0f
+        val bob = if (moving) kotlin.math.abs(kotlin.math.sin(gaitPhase * 2f)) * (if (isRunning) 0.095f else 0.035f) else 0f
+        val yaw = Math.toDegrees(facingAngle.toDouble()).toFloat()
+        cubePart(x,0.91f+bob,z,0.48f,0.62f,0.27f,0.10f,0.24f,0.78f,yaw)
+        cubePart(x,0.68f+bob,z,0.50f,0.13f,0.29f,0.07f,0.13f,0.42f,yaw)
+        cubePart(x,1.27f+bob,z,0.17f,0.13f,0.17f,0.72f,0.46f,0.32f,yaw)
+        cubePart(x,1.49f+bob,z,0.34f,0.38f,0.30f,0.78f,0.53f,0.38f,yaw)
+        cubePart(x,1.68f+bob,z+0.015f,0.35f,0.12f,0.31f,0.12f,0.075f,0.045f,yaw)
+        cubePart(x-0.075f,1.51f+bob,z-0.151f,0.035f,0.035f,0.018f,0.08f,0.07f,0.06f,yaw)
+        cubePart(x+0.075f,1.51f+bob,z-0.151f,0.035f,0.035f,0.018f,0.08f,0.07f,0.06f,yaw)
+        cubeLimb(x-0.34f,0.91f+bob,z,0.16f,0.48f,0.17f,0.10f,0.22f,0.70f,yaw,armSwing)
+        cubeLimb(x+0.34f,0.91f+bob,z,0.16f,0.48f,0.17f,0.10f,0.22f,0.70f,yaw,-armSwing)
+        cubePart(x-0.34f,0.64f+bob,z-0.015f,0.14f,0.13f,0.14f,0.72f,0.46f,0.32f,yaw)
+        cubePart(x+0.34f,0.64f+bob,z-0.015f,0.14f,0.13f,0.14f,0.72f,0.46f,0.32f,yaw)
+        cubeLimb(x-0.14f,0.34f+bob,z,0.19f,0.48f,0.20f,0.13f,0.15f,0.22f,yaw,legSwing)
+        cubeLimb(x+0.14f,0.34f+bob,z,0.19f,0.48f,0.20f,0.13f,0.15f,0.22f,yaw,-legSwing)
+        cubePart(x-0.14f,0.085f+bob,z-0.055f,0.21f,0.13f,0.32f,0.055f,0.06f,0.075f,yaw)
+        cubePart(x+0.14f,0.085f+bob,z-0.055f,0.21f,0.13f,0.32f,0.055f,0.06f,0.075f,yaw)
     }
 
-    private fun cube(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float) {
+    private fun cubePart(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float) {
+        drawBox(x,y,z,sx,sy,sz,r,g,b,yaw,0f)
+    }
+
+    private fun cubeLimb(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float,pitch: Float) {
+        drawBox(x,y,z,sx,sy,sz,r,g,b,yaw,Math.toDegrees(pitch.toDouble()).toFloat())
+    }
+
+    private fun drawBox(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float,pitch: Float) {
         Matrix.setIdentityM(model,0)
-        Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
+        Matrix.translateM(model,0,x,y,z)
+        Matrix.rotateM(model,0,yaw,0f,1f,0f)
+        Matrix.rotateM(model,0,pitch,1f,0f,0f)
+        Matrix.scaleM(model,0,sx,sy,sz)
         Matrix.multiplyMM(mvp,0,vp,0,model,0)
         GLES20.glUniformMatrix4fv(matrixHandle,1,false,mvp,0)
         val colors=FloatArray(36*4)
@@ -233,6 +258,10 @@ private class CityRenderer : GLSurfaceView.Renderer {
         cb.put(colors).position(0)
         GLES20.glVertexAttribPointer(colorHandle,4,GLES20.GL_FLOAT,false,0,cb)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36)
+    }
+
+    private fun cube(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float) {
+        drawBox(x,y,z,sx,sy,sz,r,g,b,0f,0f)
     }
 
     private fun shader(type:Int,source:String):Int {
