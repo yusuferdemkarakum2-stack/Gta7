@@ -151,6 +151,11 @@ private class CityRenderer : GLSurfaceView.Renderer {
         -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,0.5f
     )
     private val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(vertices); position(0) }
+    // Reuse one color buffer; per-cube allocations caused heavy garbage collection
+    // and visible frame glitches while the character was moving.
+    private val colorValues = FloatArray(36 * 4)
+    private val colorBuffer: FloatBuffer = ByteBuffer.allocateDirect(colorValues.size * 4)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     fun setJoystick(x: Float, y: Float, run: Boolean) { joystickX = x; joystickY = y; isRunning = run }
 
@@ -248,15 +253,17 @@ private class CityRenderer : GLSurfaceView.Renderer {
         Matrix.scaleM(model,0,sx,sy,sz)
         Matrix.multiplyMM(mvp,0,vp,0,model,0)
         GLES20.glUniformMatrix4fv(matrixHandle,1,false,mvp,0)
-        val colors=FloatArray(36*4)
         for(i in 0 until 36) {
             val shade=if(i/6==4)1.18f else if(i/6==5)0.62f else 0.86f
-            colors[i*4]=(r*shade).coerceAtMost(1f); colors[i*4+1]=(g*shade).coerceAtMost(1f)
-            colors[i*4+2]=(b*shade).coerceAtMost(1f); colors[i*4+3]=1f
+            colorValues[i*4]=(r*shade).coerceAtMost(1f)
+            colorValues[i*4+1]=(g*shade).coerceAtMost(1f)
+            colorValues[i*4+2]=(b*shade).coerceAtMost(1f)
+            colorValues[i*4+3]=1f
         }
-        val cb=ByteBuffer.allocateDirect(colors.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        cb.put(colors).position(0)
-        GLES20.glVertexAttribPointer(colorHandle,4,GLES20.GL_FLOAT,false,0,cb)
+        colorBuffer.position(0)
+        colorBuffer.put(colorValues)
+        colorBuffer.position(0)
+        GLES20.glVertexAttribPointer(colorHandle,4,GLES20.GL_FLOAT,false,0,colorBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36)
     }
 
