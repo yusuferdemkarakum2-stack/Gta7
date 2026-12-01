@@ -72,7 +72,7 @@ class ChatActivity : Activity() {
         }
         username = EditText(this).apply {
             hint = "Kullanıcı adın"
-            singleLine = true
+            setSingleLine(true)
             textSize = 15f
             setTextColor(Color.BLACK)
             setPadding(dp(10), 0, dp(10), 0)
@@ -107,7 +107,7 @@ class ChatActivity : Activity() {
         messageInput = EditText(this).apply {
             hint = "Mesaj yaz..."
             textSize = 15f
-            singleLine = true
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEND
             setTextColor(Color.BLACK)
             setPadding(dp(12), 0, dp(12), 0)
