@@ -36,7 +36,7 @@ app.get("/messages",auth,async(req,res)=>{try{
  const peer=String(req.query.peer||"");
  let q;
  if(!peer)q=await pool.query("SELECT m.id,m.kind,m.body,m.created_at,u.email AS sender_email FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.kind='group' ORDER BY m.id DESC LIMIT 100");
- else q=await pool.query("SELECT m.id,m.kind,m.body,m.created_at,u.email AS sender_email FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN users r ON r.id=m.recipient_id WHERE m.kind='dm' AND ((m.sender_id=$1 AND r.email=$2) OR (m.recipient_id=$1 AND u.email=$2)) ORDER BY m.id DESC LIMIT 100",[req.user.id,peer]);
+ else q=await pool.query("SELECT m.id,m.kind,m.body,m.created_at,u.email AS sender_email FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN users r ON r.id=m.recipient_id WHERE m.kind='dm' AND ((m.sender_id=$1 AND split_part(r.email,'@',1)=$2) OR (m.recipient_id=$1 AND split_part(u.email,'@',1)=$2)) ORDER BY m.id DESC LIMIT 100",[req.user.id,peer]);
  res.json({messages:q.rows.reverse().map(m=>({id:m.id,type:m.kind==="group"?"chat":"dm",username:m.sender_email.split("@")[0],from:m.sender_email.split("@")[0],text:m.body,sentAt:m.created_at}))});
  }catch(e){console.error(e);res.status(500).json({error:"Mesajlar yüklenemedi."})}});
 const server=http.createServer(app),wss=new WebSocket.Server({noServer:true});
@@ -60,7 +60,6 @@ wss.on("connection",ws=>{
    open().forEach(c=>c.send(out));return;
   }
   if(m.type==="dm"){
-   const email=String(m.to||"").trim().toLowerCase()+"@"+(ws.email.split("@")[1]||"");
    const targetQ=await pool.query("SELECT id,email FROM users WHERE split_part(email,'@',1)=$1",[String(m.to||"").toLowerCase()]);
    const target=targetQ.rows[0];if(!target)return wsError(ws,"Kullanıcı hesabı bulunamadı.");
    const saved=await pool.query("INSERT INTO messages(kind,sender_id,recipient_id,body) VALUES('dm',$1,$2,$3) RETURNING id,created_at",[ws.userId,target.id,body]);
