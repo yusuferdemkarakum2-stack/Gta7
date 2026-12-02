@@ -38,8 +38,8 @@ class ChatActivity:Activity(){
   root.addView(passInput,LinearLayout.LayoutParams(-1,dp(54)).apply{topMargin=dp(10)})
   val login=txt("Giriş yap",16f,Color.WHITE,true).apply{gravity=Gravity.CENTER;background=bg(blue);isClickable=true;setOnClickListener{auth("login")}}
   root.addView(login,LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(16)})
-  val register=txt("Hesabın yok mu?  Kayıt ol",14f,blue,true).apply{gravity=Gravity.CENTER;isClickable=true;setOnClickListener{auth("register")}}
-  root.addView(register,LinearLayout.LayoutParams(-1,dp(52)))
+  val register=Button(this).apply{text="Kayıt ol";textSize=15f;isAllCaps=false;setTextColor(blue);background=bg(Color.WHITE);isClickable=true;isFocusable=true;minHeight=dp(52);setOnClickListener{Toast.makeText(this@ChatActivity,"Kayıt isteği gönderiliyor…",Toast.LENGTH_SHORT).show();auth("register")}}
+  root.addView(register,LinearLayout.LayoutParams(-1,dp(56)).apply{topMargin=dp(4)})
   setContentView(root)
  }
  private fun auth(action:String){
