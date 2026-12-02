@@ -1,17 +1,16 @@
 {
   "name": "gta-chat-server",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Realtime WebSocket chat backend prototype for GTA Chat",
+  "description": "GTA Chat API with persistent PostgreSQL messages and email accounts",
   "main": "server.js",
-  "scripts": {
-    "start": "node server.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
   "dependencies": {
+    "bcryptjs": "^2.4.3",
     "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
     "ws": "^8.18.0"
   }
 }
