@@ -1,249 +1,124 @@
 package com.gta7.chat
-
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import android.widget.*
+import android.text.*
+import okhttp3.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class ChatActivity : Activity() {
-    private val serverUrl = "wss://gta-chat-server.onrender.com/ws"
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .pingInterval(25, TimeUnit.SECONDS)
-            .build()
-    }
-
-    private var socket: WebSocket? = null
-    private lateinit var status: TextView
-    private lateinit var username: EditText
-    private lateinit var messageInput: EditText
-    private lateinit var messages: LinearLayout
-    private lateinit var scroll: ScrollView
-    private lateinit var connectButton: Button
-    private var connected = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        buildScreen()
-        addMessage("GTA Chat'e hoş geldin. Bir kullanıcı adı yazıp Bağlan'a dokun.")
-    }
-
-    private fun buildScreen() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(10))
-            setBackgroundColor(Color.rgb(242, 245, 250))
-        }
-
-        val title = TextView(this).apply {
-            text = "GTA Chat"
-            textSize = 27f
-            setTextColor(Color.rgb(24, 37, 60))
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        root.addView(title)
-
-        status = TextView(this).apply {
-            text = "Bağlı değil"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, dp(3), 0, dp(10))
-        }
-        root.addView(status)
-
-        val accountRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        username = EditText(this).apply {
-            hint = "Kullanıcı adın"
-            setSingleLine(true)
-            textSize = 15f
-            setTextColor(Color.BLACK)
-            setPadding(dp(10), 0, dp(10), 0)
-        }
-        accountRow.addView(username, LinearLayout.LayoutParams(0, dp(48), 1f))
-        connectButton = Button(this).apply {
-            text = "Bağlan"
-            setOnClickListener { connect() }
-        }
-        accountRow.addView(connectButton)
-        root.addView(accountRow)
-
-        scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.WHITE)
-            clipToPadding = false
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        messages = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroll.addView(messages)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
-        }
-        messageInput = EditText(this).apply {
-            hint = "Mesaj yaz..."
-            textSize = 15f
-            setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            setTextColor(Color.BLACK)
-            setPadding(dp(12), 0, dp(12), 0)
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) {
-                    sendMessage()
-                    true
-                } else false
-            }
-        }
-        composer.addView(messageInput, LinearLayout.LayoutParams(0, dp(50), 1f))
-        val send = Button(this).apply {
-            text = "Gönder"
-            setOnClickListener { sendMessage() }
-        }
-        composer.addView(send)
-        root.addView(composer)
-
-        setContentView(root)
-    }
-
-    private fun connect() {
-        val name = username.text.toString().trim()
-        if (name.isBlank()) {
-            status.text = "Önce kullanıcı adı yaz."
-            return
-        }
-        if (connected) {
-            socket?.close(1000, "User disconnected")
-            socket = null
-            connected = false
-            connectButton.text = "Bağlan"
-            status.text = "Bağlantı kapatıldı"
-            return
-        }
-
-        status.text = "Sunucuya bağlanıyor..."
-        connectButton.isEnabled = false
-        val request = Request.Builder().url(serverUrl).build()
-        socket = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                runOnUiThread {
-                    connected = true
-                    connectButton.isEnabled = true
-                    connectButton.text = "Bağlantıyı kes"
-                    status.text = "Sunucuya bağlı • @$name"
-                    webSocket.send(JSONObject().put("type", "join").put("username", name).toString())
-                    addMessage("Bağlantı kuruldu. Mesajların bu sunucuya bağlı kullanıcılara yayınlanır.")
-                }
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                runOnUiThread { handleIncoming(text) }
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                runOnUiThread {
-                    connected = false
-                    connectButton.isEnabled = true
-                    connectButton.text = "Bağlan"
-                    status.text = "Bağlantı hatası: ${t.localizedMessage ?: "Sunucuya ulaşılamıyor"}"
-                    addMessage("Bağlantı kurulamadı. Sunucu uyuyor olabilir; tekrar dene.")
-                }
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                runOnUiThread {
-                    connected = false
-                    connectButton.isEnabled = true
-                    connectButton.text = "Bağlan"
-                    status.text = "Bağlantı kapandı"
-                }
-            }
-        })
-    }
-
-    private fun sendMessage() {
-        val text = messageInput.text.toString().trim()
-        val name = username.text.toString().trim()
-        if (text.isBlank()) return
-        if (!connected) {
-            status.text = "Mesaj göndermek için önce bağlan."
-            return
-        }
-        val payload = JSONObject()
-            .put("type", "chat")
-            .put("username", name)
-            .put("text", text)
-        if (socket?.send(payload.toString()) == true) {
-            messageInput.text.clear()
-        } else {
-            status.text = "Mesaj gönderilemedi."
-        }
-    }
-
-    private fun handleIncoming(raw: String) {
-        try {
-            val data = JSONObject(raw)
-            when (data.optString("type")) {
-                "chat" -> {
-                    val name = data.optString("username", "Misafir")
-                    val text = data.optString("text", "")
-                    val time = data.optString("sentAt", "")
-                    addMessage("$name: $text\n$time")
-                }
-                "presence" -> {
-                    val count = data.optInt("count", 0)
-                    val users = data.optJSONArray("users")
-                    val names = if (users == null) "" else (0 until users.length())
-                        .joinToString(", ") { users.optString(it) }
-                    status.text = "Çevrimiçi: $count" + if (names.isNotBlank()) " • $names" else ""
-                }
-                "system" -> addMessage(data.optString("text", "Sunucu mesajı"))
-                "error" -> addMessage("Hata: ${data.optString("text")}")
-            }
-        } catch (_: Exception) {
-            addMessage(raw)
-        }
-    }
-
-    private fun addMessage(text: String) {
-        val line = TextView(this).apply {
-            this.text = text
-            textSize = 15f
-            setTextColor(Color.rgb(35, 45, 60))
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-        }
-        messages.addView(line)
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    override fun onDestroy() {
-        socket?.close(1000, "App closed")
-        client.dispatcher.executorService.shutdown()
-        super.onDestroy()
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+ private val blue=Color.rgb(45,125,235); private val pale=Color.rgb(241,246,252); private val ink=Color.rgb(35,48,67)
+ private val client by lazy { OkHttpClient.Builder().pingInterval(25,TimeUnit.SECONDS).build() }
+ private var socket:WebSocket?=null; private var connected=false; private var myName=""; private var peer:String?=null; private var users=listOf<String>()
+ private lateinit var root:LinearLayout; private lateinit var content:LinearLayout; private lateinit var name:EditText; private lateinit var search:EditText; private lateinit var input:EditText; private lateinit var messages:LinearLayout; private lateinit var scroller:ScrollView
+ private fun dp(n:Int)= (n*resources.displayMetrics.density).toInt()
+ private fun bg(c:Int,r:Int=16)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
+ private fun txt(s:String,z:Float,c:Int,b:Boolean=false)=TextView(this).apply{text=s;textSize=z;setTextColor(c);if(b)setTypeface(typeface,Typeface.BOLD)}
+ private fun base()=LinearLayout(this).apply{orientation=1;setBackgroundColor(pale)}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);login()}
+ private fun login(){
+  root=base().apply{gravity=Gravity.CENTER;setPadding(dp(25),dp(20),dp(25),dp(20))}
+  root.addView(txt("G",42f,Color.WHITE,true).apply{gravity=Gravity.CENTER;background=bg(blue,24)},LinearLayout.LayoutParams(dp(76),dp(76)).apply{gravity=Gravity.CENTER})
+  root.addView(txt("GTA Chat",30f,Color.rgb(28,43,65),true).apply{gravity=Gravity.CENTER;setPadding(0,dp(20),0,dp(5))})
+  root.addView(txt("Mesajlaşmanın yeni ve sade yolu",15f,Color.GRAY).apply{gravity=Gravity.CENTER;setPadding(0,0,0,dp(25))})
+  name=EditText(this).apply{hint="Kullanıcı adın";setSingleLine(true);background=bg(Color.WHITE);setPadding(dp(15),0,dp(15),0)}
+  root.addView(name,LinearLayout.LayoutParams(-1,dp(54)))
+  root.addView(txt("Sohbete başla",16f,Color.WHITE,true).apply{gravity=Gravity.CENTER;background=bg(blue);isClickable=true;setOnClickListener{
+   myName=name.text.toString().trim().take(32);if(myName.isBlank()){name.error="Kullanıcı adı gir";return@setOnClickListener};connect()
+  }},LinearLayout.LayoutParams(-1,dp(54)).apply{topMargin=dp(14)})
+  setContentView(root)
+ }
+ private fun connect(){
+  socket=client.newWebSocket(Request.Builder().url("wss://gta-chat-server.onrender.com/ws").build(),object:WebSocketListener(){
+   override fun onOpen(ws:WebSocket,r:Response){connected=true;ws.send(JSONObject().put("type","join").put("username",myName).toString());runOnUiThread{home()}}
+   override fun onMessage(ws:WebSocket,t:String){runOnUiThread{receive(t)}}
+   override fun onFailure(ws:WebSocket,t:Throwable,r:Response?){connected=false;runOnUiThread{Toast.makeText(this@ChatActivity,"Bağlanamadı. Tekrar dene.",Toast.LENGTH_LONG).show()}}
+   override fun onClosed(ws:WebSocket,c:Int,r:String){connected=false}
+  })
+ }
+ private fun home(){
+  root=base()
+  val top=LinearLayout(this).apply{orientation=1;setBackgroundColor(Color.WHITE);setPadding(dp(20),dp(18),dp(20),dp(14))}
+  val line=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+  line.addView(txt("GTA Chat",25f,Color.rgb(28,43,65),true),LinearLayout.LayoutParams(0,-2,1f));line.addView(txt("● Çevrimiçi",13f,Color.rgb(25,160,105),true));top.addView(line)
+  top.addView(txt("Merhaba, "+myName,14f,Color.GRAY).apply{setPadding(0,dp(5),0,0)})
+  search=EditText(this).apply{hint="Sohbet veya kişi ara";setSingleLine(true);textSize=14f;background=bg(pale);setPadding(dp(14),0,dp(14),0)}
+  top.addView(search,LinearLayout.LayoutParams(-1,dp(46)).apply{topMargin=dp(15)});root.addView(top)
+  val tabs=LinearLayout(this).apply{setBackgroundColor(Color.WHITE);setPadding(dp(16),dp(8),dp(16),dp(12))}
+  val t1=txt("Sohbetler",15f,blue,true).apply{gravity=Gravity.CENTER;background=bg(Color.rgb(235,243,255),12);isClickable=true}
+  val t2=txt("Kişiler",15f,Color.GRAY,true).apply{gravity=Gravity.CENTER;isClickable=true}
+  tabs.addView(t1,LinearLayout.LayoutParams(0,dp(42),1f));tabs.addView(t2,LinearLayout.LayoutParams(0,dp(42),1f));root.addView(tabs)
+  content=LinearLayout(this).apply{orientation=1;setPadding(dp(18),dp(14),dp(18),dp(10))};root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
+  list()
+  t1.setOnClickListener{list()};t2.setOnClickListener{contacts()}
+  search.addTextChangedListener(object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,st:Int,c:Int,a:Int){};override fun onTextChanged(s:CharSequence?,st:Int,b:Int,c:Int){list(s.toString())};override fun afterTextChanged(e:Editable?) {}})
+  setContentView(root)
+ }
+ private fun section(s:String){content.addView(txt(s,13f,Color.GRAY,true).apply{setPadding(dp(2),dp(8),0,dp(12))})}
+ private fun avatar(s:String)=txt(s.take(1).uppercase(),17f,Color.WHITE,true).apply{gravity=Gravity.CENTER;background=bg(blue,40);layoutParams=LinearLayout.LayoutParams(dp(48),dp(48))}
+ private fun list(filter:String=""){
+  if(!::content.isInitialized||peer!=null)return
+  content.removeAllViews();section("MESAJLAR")
+  if(filter.isBlank()||"genel sohbet".contains(filter,true)){
+   val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=bg(Color.WHITE);setPadding(dp(12),dp(13),dp(12),dp(13));isClickable=true}
+   row.addView(avatar("G"));val col=LinearLayout(this).apply{orientation=1;setPadding(dp(12),0,0,0)}
+   col.addView(txt("Genel sohbet",16f,ink,true));col.addView(txt("Herkesle aynı odada konuş",13f,Color.GRAY).apply{setPadding(0,dp(4),0,0)})
+   row.addView(col,LinearLayout.LayoutParams(0,-2,1f));row.addView(txt("›",28f,Color.LTGRAY));row.setOnClickListener{conversation(null)};content.addView(row)
+  }
+  section("ÇEVRİMİÇİ KİŞİLER ("+users.size+")")
+  val found=users.filter{it!=myName&&(filter.isBlank()||it.contains(filter,true))}
+  if(found.isEmpty())content.addView(txt("Şu anda başka kimse çevrimiçi değil.",14f,Color.GRAY))
+  found.forEach{person(it)}
+ }
+ private fun contacts(){content.removeAllViews();section("KİŞİLER");val other=users.filter{it!=myName};other.forEach{person(it)};if(other.isEmpty())content.addView(txt("Kişiler çevrimiçi olduğunda burada görünür.",14f,Color.GRAY))}
+ private fun person(p:String){
+  val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=bg(Color.WHITE);setPadding(dp(12),dp(11),dp(12),dp(11));isClickable=true}
+  row.addView(avatar(p));val col=LinearLayout(this).apply{orientation=1;setPadding(dp(12),0,0,0)}
+  col.addView(txt(p,15f,ink,true));col.addView(txt("● Çevrimiçi",12f,Color.rgb(25,160,105)).apply{setPadding(0,dp(3),0,0)})
+  row.addView(col,LinearLayout.LayoutParams(0,-2,1f));row.addView(txt("Mesaj  ›",13f,blue,true));row.setOnClickListener{conversation(p)}
+  content.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(9)})
+ }
+ private fun conversation(target:String?){
+  peer=target;root.removeAllViews()
+  val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(Color.WHITE);setPadding(dp(14),dp(12),dp(14),dp(12))}
+  head.addView(txt("‹",34f,blue).apply{gravity=Gravity.CENTER;isClickable=true;setOnClickListener{peer=null;home()}},LinearLayout.LayoutParams(dp(42),dp(48)))
+  head.addView(avatar(target?: "G"));val title=LinearLayout(this).apply{orientation=1;setPadding(dp(11),0,0,0)}
+  title.addView(txt(target?:"Genel sohbet",17f,ink,true));title.addView(txt(if(target==null)"Topluluk sohbeti" else "Özel sohbet",12f,Color.GRAY));head.addView(title);root.addView(head)
+  scroller=ScrollView(this).apply{isFillViewport=true;setPadding(dp(12),dp(12),dp(12),dp(12))}
+  messages=LinearLayout(this).apply{orientation=1};scroller.addView(messages);root.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+  val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(Color.WHITE);setPadding(dp(10),dp(9),dp(10),dp(9))}
+  input=EditText(this).apply{hint="Mesaj yaz…";setSingleLine(true);imeOptions=EditorInfo.IME_ACTION_SEND;background=bg(pale,22);setPadding(dp(15),0,dp(15),0);setOnEditorActionListener{_,a,_->if(a==EditorInfo.IME_ACTION_SEND){send();true}else false}}
+  bar.addView(input,LinearLayout.LayoutParams(0,dp(48),1f))
+  bar.addView(txt("➤",20f,Color.WHITE,true).apply{gravity=Gravity.CENTER;background=bg(blue,40);isClickable=true;setOnClickListener{send()}},LinearLayout.LayoutParams(dp(48),dp(48)).apply{leftMargin=dp(8)})
+  root.addView(bar);setContentView(root);bubble(if(target==null)"Genel sohbet. Mesajın bu odadaki herkese görünür." else target+" ile özel sohbet.",false,"Sistem")
+ }
+ private fun send(){
+  val body=input.text.toString().trim();if(body.isBlank())return
+  if(!connected){Toast.makeText(this,"Bağlantı yok",Toast.LENGTH_SHORT).show();return}
+  val msg=JSONObject().put("type",if(peer==null)"chat" else "dm").put("text",body);if(peer!=null)msg.put("to",peer)
+  if(socket?.send(msg.toString())==true)input.text.clear() else Toast.makeText(this,"Gönderilemedi",Toast.LENGTH_SHORT).show()
+ }
+ private fun receive(raw:String){try{val d=JSONObject(raw);when(d.optString("type")){
+  "presence"->{val a=d.optJSONArray("users");users=if(a==null)emptyList() else (0 until a.length()).map{a.optString(it)}.distinct();if(peer==null&&::content.isInitialized&&root.indexOfChild(content)>=0)list()}
+  "chat"->if(peer==null)bubble(d.optString("text"),d.optString("username")==myName,d.optString("username"))
+  "dm"->{val from=d.optString("from");val to=d.optString("to");if(peer!=null&&(from==peer||to==peer))bubble(d.optString("text"),from==myName,from)}
+  "error"->Toast.makeText(this,d.optString("text"),Toast.LENGTH_SHORT).show()
+ }}catch(_:Exception){}}
+ private fun bubble(body:String,mine:Boolean,sender:String){
+  if(!::messages.isInitialized)return
+  val wrap=LinearLayout(this).apply{orientation=1;gravity=if(mine)Gravity.END else Gravity.START;setPadding(0,dp(3),0,dp(3))}
+  if(!mine&&sender!="Sistem")wrap.addView(txt(sender,11f,blue,true))
+  wrap.addView(txt(body,15f,if(mine)Color.WHITE else ink).apply{background=bg(if(mine)blue else Color.WHITE);setPadding(dp(13),dp(10),dp(13),dp(10));maxWidth=(resources.displayMetrics.widthPixels*.78f).toInt()})
+  wrap.addView(txt("Şimdi",10f,Color.GRAY).apply{gravity=if(mine)Gravity.END else Gravity.START})
+  messages.addView(wrap,LinearLayout.LayoutParams(-1,-2));scroller.post{scroller.fullScroll(View.FOCUS_DOWN)}
+ }
+ @Deprecated("Deprecated in Android") override fun onBackPressed(){if(peer!=null||::messages.isInitialized){peer=null;home()}else super.onBackPressed()}
+ override fun onDestroy(){socket?.close(1000,"App closed");client.dispatcher.executorService.shutdown();super.onDestroy()}
 }
