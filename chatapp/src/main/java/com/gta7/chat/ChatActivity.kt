@@ -53,7 +53,7 @@ class ChatActivity:Activity(){
    override fun onResponse(call:Call,response:Response){
     val raw=response.body?.string().orEmpty();val data=try{JSONObject(raw)}catch(_:Exception){JSONObject()}
     runOnUiThread{
-     if(!response.isSuccessful){Toast.makeText(this@ChatActivity,data.optString("error","İşlem başarısız"),Toast.LENGTH_LONG).show();return@runOnUiThread}
+     if(!response.isSuccessful){val detail=data.optString("error").ifBlank{data.optString("message").ifBlank{raw.trim().take(180).ifBlank{"Sunucudan boş yanıt geldi."}}};Toast.makeText(this@ChatActivity,"Kayıt başarısız (HTTP ${response.code}): $detail",Toast.LENGTH_LONG).show();return@runOnUiThread}
      token=data.optString("token");email=data.optString("email",e);myName=data.optString("username",e.substringBefore("@"));connect()
     }
    }
