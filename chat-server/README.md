@@ -1,33 +1,36 @@
-# GTA Chat Server (prototype)
+# GTA Chat backend
 
-A minimal Express + WebSocket server for the GTA Chat Android prototype.
+Node.js + WebSocket API for GTA Chat. Accounts use email/password; passwords are stored as bcrypt hashes (never plaintext). Messages are stored in PostgreSQL and loaded when a user opens a conversation.
 
-## Deploy on Render
+## Required environment variables
 
-1. Sign in to Render and connect the GitHub repository.
-2. Choose **New → Blueprint** (or create a Web Service manually).
-3. Select this repository. Render detects `chat-server/render.yaml`.
-4. Deploy the `gta-chat-server` service using the Free plan.
-5. Copy the assigned `https://...onrender.com` URL.
+Configure these on the Render Web Service (**Dashboard → gta-chat-server → Environment**):
 
-Health endpoint: `/health`  
-WebSocket endpoint: `wss://YOUR-SERVICE.onrender.com/ws`
+- `DATABASE_URL`: PostgreSQL connection string (a Neon PostgreSQL URL works; enable SSL).
+- `JWT_SECRET`: a long random secret, at least 32 random bytes.
 
-## Local run (Termux)
+The service intentionally refuses to start without both variables. Create a PostgreSQL database first (for example, a free Neon project), copy its connection string into `DATABASE_URL`, and generate a unique random value for `JWT_SECRET`. Do not commit either secret to GitHub or share them in chat.
 
-```sh
-cd chat-server
-npm install
-npm start
-```
+On first start, the API automatically creates the `users` and `messages` tables.
 
-## Prototype limitations
+## Render service
 
-This first backend is only a connectivity/broadcast prototype. It has no accounts,
-private conversations, durable message history, moderation, or end-to-end encryption.
-Messages are broadcast to every connected client and held only in process memory.
-Do not use it for private or sensitive conversations. Add authentication, per-room
-authorization, persistent storage, rate limits, and abuse controls before public use.
+- Root directory: `chat-server`
+- Build command: `npm install`
+- Start command: `npm start`
 
-Render Free web services can sleep after 15 minutes without inbound traffic and may
-restart; local filesystem data is not durable on the free plan.
+API: `https://YOUR-SERVICE.onrender.com`  
+WebSocket: `wss://YOUR-SERVICE.onrender.com/ws`
+
+## API
+
+- `POST /auth/register` — JSON `{ "email": "...", "password": "..." }`
+- `POST /auth/login` — same JSON; returns a signed access token.
+- `GET /messages` — group message history (Bearer token required).
+- `GET /messages?peer=username` — direct message history (Bearer token required).
+
+Passwords must contain at least 8 characters. They are hashed with bcrypt. The Android app sends the access token over HTTPS/WSS.
+
+## Important limitations
+
+This is an early release, not a full Telegram replacement. Direct messages are saved and can be retrieved after reconnecting, but online status and delivery notifications are basic. There is no end-to-end encryption, email verification, password reset, file/image sharing, or push notifications. Render's free web service can sleep after inactivity; the database is separate and must remain active. Do not use this prototype for highly sensitive conversations.
