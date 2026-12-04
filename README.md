@@ -12,3 +12,21 @@ After a successful GitHub Actions run:
 3. Download the `gta7-debug-apk` artifact.
 
 The APK is a debug build for testing.
+
+
+## Yusuf AI (Groq)
+
+The `yusuf-ai` branch adds a separate Android app module (`yusufai`) and a Groq proxy backend (`yusuf-ai-backend`). The existing GTA 7 and GTA Chat modules remain intact.
+
+- Android app: `yusufai`
+- Backend: `yusuf-ai-backend`
+- Models: `openai/gpt-oss-20b` and `openai/gpt-oss-120b`
+- Render Blueprint: `yusuf-ai-backend/render.yaml`
+
+Deploy the backend first and set `GROQ_API_KEY` in Render Environment. Never place the Groq key in the APK. After deployment, set the public backend URL as the Gradle property `YUSUF_AI_API_URL` when building Yusuf AI:
+
+```bash
+gradle :yusufai:assembleDebug -PYUSUF_AI_API_URL=https://YOUR-SERVICE.onrender.com/
+```
+
+The Actions workflow also builds a Yusuf AI debug APK, but its default backend URL is a placeholder until you supply the deployed Render URL.
