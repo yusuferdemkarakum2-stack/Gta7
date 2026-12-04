@@ -9,6 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.speech.RecognizerIntent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -510,14 +514,11 @@ class MainActivity : Activity() {
                     action()
                 }
             }
-            val iconView = TextView(this).apply {
-                text = icon
-                textSize = 23f
-                gravity = Gravity.CENTER
-                setTextColor(Color.BLACK)
+            val iconHolder = FrameLayout(this).apply {
                 background = rounded(Color.rgb(238, 238, 238), dp(28))
+                addView(drawIcon(icon, Color.BLACK), FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER))
             }
-            row.addView(iconView, LinearLayout.LayoutParams(dp(48), dp(48)))
+            row.addView(iconHolder, LinearLayout.LayoutParams(dp(48), dp(48)))
             val title = TextView(this).apply {
                 text = label
                 textSize = 16f
@@ -528,28 +529,28 @@ class MainActivity : Activity() {
             panel.addView(row, LinearLayout.LayoutParams(-1, dp(58)))
         }
 
-        menuItem("📷", "Kamera") {
+        menuItem("camera", "Kamera") {
             try {
                 startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), requestCamera)
             } catch (_: Exception) {
                 Toast.makeText(this, "Kamera açılamadı.", Toast.LENGTH_SHORT).show()
             }
         }
-        menuItem("▧", "Fotoğraflar") {
+        menuItem("image", "Fotoğraflar") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
             }
             startActivityForResult(intent, requestPhoto)
         }
-        menuItem("📎", "Dosyalar") {
+        menuItem("paperclip", "Dosyalar") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
             }
             startActivityForResult(intent, requestFile)
         }
-        menuItem("◎", "Eklentiler") {
+        menuItem("puzzle", "Eklentiler") {
             AlertDialog.Builder(this)
                 .setTitle("Eklentiler")
                 .setItems(arrayOf("Görsel oluşturma", "PDF ve belge analizi")) { _, which ->
@@ -559,7 +560,7 @@ class MainActivity : Activity() {
                         .setPositiveButton("Tamam", null).show()
                 }.show()
         }
-        menuItem("◉", "Daha çok düşün") {
+        menuItem("brain", "Daha çok düşün") {
             model.setSelection(1)
             Toast.makeText(this, "GPT-OSS 120B seçildi.", Toast.LENGTH_SHORT).show()
         }
@@ -570,6 +571,44 @@ class MainActivity : Activity() {
             isOutsideTouchable = true
             elevation = dp(20).toFloat()
             showAtLocation(window.decorView, Gravity.BOTTOM or Gravity.START, dp(18), dp(104))
+        }
+    }
+
+    private fun drawIcon(name: String, color: Int): View = object : View(this) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.save()
+            canvas.scale(width / 24f, height / 24f)
+            val path = Path()
+            when (name) {
+                "camera" -> {
+                    path.moveTo(3f, 8f); path.lineTo(7f, 8f); path.lineTo(9f, 5f); path.lineTo(15f, 5f); path.lineTo(17f, 8f); path.lineTo(21f, 8f); path.quadTo(22f, 8f, 22f, 10f); path.lineTo(22f, 18f); path.quadTo(22f, 20f, 20f, 20f); path.lineTo(4f, 20f); path.quadTo(2f, 20f, 2f, 18f); path.lineTo(2f, 10f); path.quadTo(2f, 8f, 3f, 8f)
+                    canvas.drawPath(path, p); canvas.drawCircle(12f, 14f, 3.5f, p)
+                }
+                "image" -> {
+                    canvas.drawRoundRect(RectF(2.5f, 3f, 21.5f, 21f), 3f, 3f, p)
+                    canvas.drawCircle(8f, 9f, 1.5f, p)
+                    path.moveTo(4f, 18f); path.lineTo(9f, 13f); path.lineTo(12f, 16f); path.lineTo(15f, 12f); path.lineTo(20f, 18f); canvas.drawPath(path, p)
+                }
+                "paperclip" -> {
+                    path.moveTo(8f, 12f); path.lineTo(14.5f, 5.5f); path.quadTo(18f, 2f, 21f, 5f); path.quadTo(24f, 8f, 20.5f, 11.5f); path.lineTo(11f, 21f); path.quadTo(6f, 25f, 2.5f, 20.5f); path.quadTo(-1f, 17f, 3f, 13f); path.lineTo(13f, 3f); canvas.drawPath(path, p)
+                }
+                "puzzle" -> {
+                    path.moveTo(4f, 4f); path.lineTo(9f, 4f); path.cubicTo(8f, 1f, 14f, 1f, 13f, 4f); path.lineTo(20f, 4f); path.lineTo(20f, 10f); path.cubicTo(23f, 9f, 23f, 15f, 20f, 14f); path.lineTo(20f, 20f); path.lineTo(13f, 20f); path.cubicTo(14f, 23f, 8f, 23f, 9f, 20f); path.lineTo(4f, 20f); path.close(); canvas.drawPath(path, p)
+                }
+                "brain" -> {
+                    path.moveTo(12f, 4f); path.cubicTo(8f, 1f, 4f, 4f, 5f, 8f); path.cubicTo(1f, 10f, 3f, 16f, 6f, 17f); path.cubicTo(5f, 21f, 10f, 22f, 12f, 19f); path.moveTo(12f, 4f); path.cubicTo(16f, 1f, 20f, 4f, 19f, 8f); path.cubicTo(23f, 10f, 21f, 16f, 18f, 17f); path.cubicTo(19f, 21f, 14f, 22f, 12f, 19f); path.moveTo(12f, 4f); path.lineTo(12f, 20f); canvas.drawPath(path, p)
+                    canvas.drawLine(6f, 11f, 9f, 12f, p); canvas.drawLine(18f, 11f, 15f, 12f, p)
+                }
+            }
+            canvas.restore()
         }
     }
 
