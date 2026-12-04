@@ -23,7 +23,7 @@ The `yusuf-ai` branch adds a separate Android app module (`yusufai`) and a Groq 
 - Models: `openai/gpt-oss-20b` and `openai/gpt-oss-120b`
 - Render Blueprint: `yusuf-ai-backend/render.yaml`
 
-Deploy the backend first and set `GROQ_API_KEY` in Render Environment. Never place the Groq key in the APK. After deployment, set the public backend URL as the Gradle property `YUSUF_AI_API_URL` when building Yusuf AI:
+Deploy the backend first and set `GROQ_API_KEY` in Render Environment. Never place the Groq key in the APK. After deployment, add a GitHub Actions repository variable named `YUSUF_AI_API_URL` containing the public backend URL (for example, `https://your-service.onrender.com/`). Open Settings → Secrets and variables → Actions → Variables. Then the APK workflow automatically uses that address. You can also build locally with the Gradle property `YUSUF_AI_API_URL`:
 
 ```bash
 gradle :yusufai:assembleDebug -PYUSUF_AI_API_URL=https://YOUR-SERVICE.onrender.com/
