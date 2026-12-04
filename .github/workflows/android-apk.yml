@@ -1,7 +1,7 @@
 name: Android APK Build
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "yusuf-ai" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,4 +33,10 @@ jobs:
         with:
           name: gta-chat-debug-apk
           path: chatapp/build/outputs/apk/debug/chatapp-debug.apk
+          if-no-files-found: error
+      - name: Upload Yusuf AI APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: yusuf-ai-debug-apk
+          path: yusufai/build/outputs/apk/debug/yusufai-debug.apk
           if-no-files-found: error
