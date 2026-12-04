@@ -43,9 +43,12 @@ class MainActivity : Activity() {
     private lateinit var drawerPanel: LinearLayout
     private lateinit var drawerScrim: View
     private var pendingCodeSave: String? = null
+    private var attachmentPopup: PopupWindow? = null
     private val requestFile = 4101
     private val requestSpeech = 4102
     private val requestSaveCode = 4103
+    private val requestPhoto = 4104
+    private val requestCamera = 4105
 
     private val currentMessages: JSONArray
         get() = conversations.optJSONObject(currentIndex)?.optJSONArray("messages") ?: JSONArray()
@@ -484,20 +487,90 @@ class MainActivity : Activity() {
     }
 
     private fun showAttachmentMenu() {
-        AlertDialog.Builder(this)
-            .setTitle("Yusuf AI'ye ekle")
-            .setItems(arrayOf("Dosya ekle", "Görsel oluştur")) { _, which ->
-                if (which == 0) {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
-                    }
-                    startActivityForResult(intent, requestFile)
-                } else {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setMessage("Görsel oluşturma henüz bağlı değil. Bunun için ayrıca bir görsel üretim servisi ve güvenli sunucu bağlantısı kurmamız gerekiyor.")
-                        .setPositiveButton("Tamam", null).show()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(Color.WHITE, dp(28))
+            elevation = dp(18).toFloat()
+        }
+        fun menuItem(icon: String, label: String, action: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(5), dp(8), dp(5))
+                isClickable = true
+                isFocusable = true
+                background = android.util.TypedValue().let {
+                    val out = android.util.TypedValue()
+                    theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+                    getDrawable(out.resourceId)
                 }
-            }.show()
+                setOnClickListener {
+                    attachmentPopup?.dismiss()
+                    action()
+                }
+            }
+            val iconView = TextView(this).apply {
+                text = icon
+                textSize = 23f
+                gravity = Gravity.CENTER
+                setTextColor(Color.BLACK)
+                background = rounded(Color.rgb(238, 238, 238), dp(28))
+            }
+            row.addView(iconView, LinearLayout.LayoutParams(dp(48), dp(48)))
+            val title = TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.BLACK)
+                setPadding(dp(16), 0, 0, 0)
+            }
+            row.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            panel.addView(row, LinearLayout.LayoutParams(-1, dp(58)))
+        }
+
+        menuItem("📷", "Kamera") {
+            try {
+                startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), requestCamera)
+            } catch (_: Exception) {
+                Toast.makeText(this, "Kamera açılamadı.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        menuItem("▧", "Fotoğraflar") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            startActivityForResult(intent, requestPhoto)
+        }
+        menuItem("📎", "Dosyalar") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            startActivityForResult(intent, requestFile)
+        }
+        menuItem("◎", "Eklentiler") {
+            AlertDialog.Builder(this)
+                .setTitle("Eklentiler")
+                .setItems(arrayOf("Görsel oluşturma", "PDF ve belge analizi")) { _, which ->
+                    val feature = if (which == 0) "Görsel oluşturma" else "PDF ve belge analizi"
+                    AlertDialog.Builder(this)
+                        .setMessage("$feature henüz Yusuf AI sunucusuna bağlanmadı.")
+                        .setPositiveButton("Tamam", null).show()
+                }.show()
+        }
+        menuItem("◉", "Daha çok düşün") {
+            model.setSelection(1)
+            Toast.makeText(this, "GPT-OSS 120B seçildi.", Toast.LENGTH_SHORT).show()
+        }
+
+        attachmentPopup?.dismiss()
+        attachmentPopup = PopupWindow(panel, dp(300), -2, true).apply {
+            setBackgroundDrawable(rounded(Color.TRANSPARENT, dp(28)))
+            isOutsideTouchable = true
+            elevation = dp(20).toFloat()
+            showAtLocation(window.decorView, Gravity.BOTTOM or Gravity.START, dp(18), dp(104))
+        }
     }
 
     private fun startVoiceInput() {
@@ -521,6 +594,12 @@ class MainActivity : Activity() {
             requestSpeech -> {
                 val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
                 if (spoken.isNotBlank()) prompt.append(if (prompt.text.isNullOrBlank()) spoken else " $spoken")
+            }
+            requestPhoto -> {
+                Toast.makeText(this, "Fotoğraf seçildi. Görseli Yusuf AI ile analiz etme özelliği henüz sunucuya bağlanmadı.", Toast.LENGTH_LONG).show()
+            }
+            requestCamera -> {
+                Toast.makeText(this, "Fotoğraf çekildi. Görsel analizi henüz aktif değil.", Toast.LENGTH_LONG).show()
             }
             requestFile -> {
                 val uri: Uri = data.data ?: return
