@@ -3,6 +3,11 @@ package com.yusufai.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.speech.RecognizerIntent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,6 +42,10 @@ class MainActivity : Activity() {
     private lateinit var chatTitle: TextView
     private lateinit var drawerPanel: LinearLayout
     private lateinit var drawerScrim: View
+    private var pendingCodeSave: String? = null
+    private val requestFile = 4101
+    private val requestSpeech = 4102
+    private val requestSaveCode = 4103
 
     private val currentMessages: JSONArray
         get() = conversations.optJSONObject(currentIndex)?.optJSONArray("messages") ?: JSONArray()
@@ -99,14 +108,24 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(5), dp(5), dp(5))
             background = rounded(Color.rgb(25,25,25), dp(24))
         }
+        val add = TextView(this).apply {
+            text = "+"; textSize = 29f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setOnClickListener { showAttachmentMenu() }
+        }
+        composer.addView(add, LinearLayout.LayoutParams(dp(38), dp(46)))
         prompt = EditText(this).apply {
             hint = "Yusuf AI'ye mesaj yaz..."
             textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            setPadding(dp(10), dp(8), dp(8), dp(8))
+            setPadding(dp(8), dp(8), dp(6), dp(8))
             background = rounded(Color.TRANSPARENT, dp(10))
             minLines = 1; maxLines = 5
         }
         composer.addView(prompt, LinearLayout.LayoutParams(0, -2, 1f))
+        val mic = TextView(this).apply {
+            text = "🎙"; textSize = 20f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setOnClickListener { startVoiceInput() }
+        }
+        composer.addView(mic, LinearLayout.LayoutParams(dp(40), dp(46)))
         send = Button(this).apply {
             text = "↑"; textSize = 23f; isAllCaps = false
             setTextColor(Color.BLACK); background = rounded(Color.WHITE, dp(20))
@@ -360,8 +379,10 @@ class MainActivity : Activity() {
             gravity = if (isUser) Gravity.END else Gravity.START
             setPadding(dp(2), dp(5), dp(2), dp(5))
         }
+        val codeMatch = Regex("```(?:[\\w+#.-]+)?\\s*([\\s\\S]*?)```").find(message)
+        val displayText = if (codeMatch != null) message.replace(codeMatch.value, "[Kod bloğu aşağıda]") else message
         val bubble = TextView(this).apply {
-            text = message; textSize = 15.5f; setTextColor(Color.WHITE)
+            text = displayText; textSize = 15.5f; setTextColor(Color.WHITE)
             setPadding(dp(15), dp(11), dp(15), dp(11))
             maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
             background = rounded(if (isUser) Color.rgb(48,48,48) else Color.rgb(17,17,17), dp(18))
@@ -369,6 +390,43 @@ class MainActivity : Activity() {
         }
         row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
         messageList.addView(row, LinearLayout.LayoutParams(-1, -2))
+        if (!isUser && codeMatch != null) {
+            val code = codeMatch.groupValues[1].trim()
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(Color.rgb(24,24,24), dp(14))
+            }
+            val codeText = TextView(this).apply {
+                text = code; textSize = 13f; typeface = Typeface.MONOSPACE
+                setTextColor(Color.WHITE); setTextIsSelectable(true)
+            }
+            panel.addView(codeText)
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+            val copy = TextView(this).apply {
+                text = "Kopyala"; setTextColor(Color.WHITE); setPadding(dp(12), dp(10), dp(12), dp(8))
+                setOnClickListener {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                        .setPrimaryClip(ClipData.newPlainText("Yusuf AI kodu", code))
+                    Toast.makeText(this@MainActivity, "Kod kopyalandı", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val download = TextView(this).apply {
+                text = "Dosya olarak indir"; setTextColor(Color.WHITE); setPadding(dp(12), dp(10), dp(4), dp(8))
+                setOnClickListener {
+                    pendingCodeSave = code
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type = "text/plain"
+                        putExtra(Intent.EXTRA_TITLE, "yusuf-ai-code.txt")
+                    }
+                    startActivityForResult(intent, requestSaveCode)
+                }
+            }
+            actions.addView(copy); actions.addView(download); panel.addView(actions)
+            val codeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START; setPadding(dp(2), dp(3), dp(2), dp(8)) }
+            codeRow.addView(panel, LinearLayout.LayoutParams(-1, -2))
+            messageList.addView(codeRow, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     private fun sendMessage() {
@@ -423,6 +481,83 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun showAttachmentMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Yusuf AI'ye ekle")
+            .setItems(arrayOf("Dosya ekle", "Görsel oluştur")) { _, which ->
+                if (which == 0) {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                    }
+                    startActivityForResult(intent, requestFile)
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage("Görsel oluşturma henüz bağlı değil. Bunun için ayrıca bir görsel üretim servisi ve güvenli sunucu bağlantısı kurmamız gerekiyor.")
+                        .setPositiveButton("Tamam", null).show()
+                }
+            }.show()
+    }
+
+    private fun startVoiceInput() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Yusuf AI'ye konuş")
+            }
+            startActivityForResult(intent, requestSpeech)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Bu cihazda sesle yazma kullanılamıyor.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        when (requestCode) {
+            requestSpeech -> {
+                val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                if (spoken.isNotBlank()) prompt.append(if (prompt.text.isNullOrBlank()) spoken else " $spoken")
+            }
+            requestFile -> {
+                val uri: Uri = data.data ?: return
+                try {
+                    val name = queryDisplayName(uri)
+                    val mime = contentResolver.getType(uri).orEmpty()
+                    if (mime.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) ||
+                        name.endsWith(".json", true) || name.endsWith(".kt", true) || name.endsWith(".py", true) ||
+                        name.endsWith(".js", true) || name.endsWith(".java", true) || name.endsWith(".xml", true)) {
+                        val content = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(30000) }.orEmpty()
+                        prompt.append("\n\n[Ekli dosya: $name]\n$content")
+                    } else {
+                        Toast.makeText(this, "Şimdilik metin/kod dosyaları okunabiliyor. Görsel ve PDF analizi henüz bağlı değil.", Toast.LENGTH_LONG).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Dosya okunamadı: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            requestSaveCode -> {
+                val uri = data.data ?: return
+                try {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingCodeSave.orEmpty()) }
+                    Toast.makeText(this, "Kod dosyası kaydedildi.", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Dosya kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally { pendingCodeSave = null }
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String {
+        var name = "ekli-dosya"
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) name = cursor.getString(index) ?: name
+        }
+        return name
     }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
