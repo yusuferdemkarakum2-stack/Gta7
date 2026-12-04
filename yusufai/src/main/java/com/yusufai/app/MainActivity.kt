@@ -363,10 +363,11 @@ class MainActivity : Activity() {
         val bubble = TextView(this).apply {
             text = message; textSize = 15.5f; setTextColor(Color.WHITE)
             setPadding(dp(15), dp(11), dp(15), dp(11))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
             background = rounded(if (isUser) Color.rgb(48,48,48) else Color.rgb(17,17,17), dp(18))
             setTextIsSelectable(true)
         }
-        row.addView(bubble, LinearLayout.LayoutParams(0, -2, 0.88f))
+        row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
         messageList.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
