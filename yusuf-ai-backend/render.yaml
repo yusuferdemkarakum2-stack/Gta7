@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: yusuf-ai-groq-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
