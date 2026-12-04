@@ -210,7 +210,7 @@ class MainActivity : Activity() {
         saveChats()
         renderMessages()
         val loading = TextView(this).apply {
-            text = "Yusuf AI düşünüyor…"; textSize = 14f; setTextColor(Color.LTGRAY)
+            this.text = "Yusuf AI düşünüyor…"; textSize = 14f; setTextColor(Color.LTGRAY)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         messageList.addView(loading)
