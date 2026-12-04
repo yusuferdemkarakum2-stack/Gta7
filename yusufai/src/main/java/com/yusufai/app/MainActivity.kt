@@ -33,8 +33,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 8, 18)
-        window.navigationBarColor = Color.rgb(10, 8, 18)
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
         window.decorView.systemUiVisibility = 0
         buildUi()
         addMessage("Yusuf AI", "Merhaba! Ben Yusuf AI. Bir model seçip sohbete başlayabilirsin.")
@@ -45,11 +45,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(12))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(10, 8, 18), Color.rgb(26, 12, 43)))
+                intArrayOf(Color.BLACK, Color.rgb(18, 18, 18)))
         }
         val header = TextView(this).apply {
             text = "YUSUF AI"
-            textSize = 25f
+            textSize = 27f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             letterSpacing = .12f
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Groq destekli yapay zekâ asistanı"
             textSize = 13f
-            setTextColor(Color.rgb(185, 164, 211))
+            setTextColor(Color.rgb(190, 190, 190))
             setPadding(0, dp(4), 0, dp(16))
         })
 
@@ -73,7 +73,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(240, 235, 248))
             setPadding(dp(12), dp(12), dp(12), dp(12))
             gravity = Gravity.TOP
-            background = rounded(Color.rgb(25, 19, 37), dp(16))
+            background = rounded(Color.rgb(24, 24, 24), dp(16))
         }
         val scroll = ScrollView(this).apply { addView(transcript) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -85,17 +85,17 @@ class MainActivity : Activity() {
             hint = "Mesajını yaz..."
             textSize = 15f
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(164, 150, 180))
+            setHintTextColor(Color.rgb(150, 150, 150))
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(Color.rgb(37, 27, 52), dp(14))
+            background = rounded(Color.rgb(32, 32, 32), dp(14))
             minLines = 1; maxLines = 4
         }
         composer.addView(prompt, LinearLayout.LayoutParams(0, dp(54), 1f))
         send = Button(this).apply {
             text = "Gönder"
             isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(139, 72, 224), dp(14))
+            setTextColor(Color.BLACK)
+            background = rounded(Color.WHITE, dp(14))
             setOnClickListener { sendMessage() }
         }
         composer.addView(send, LinearLayout.LayoutParams(dp(104), dp(54)).apply { leftMargin = dp(8) })
