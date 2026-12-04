@@ -1,7 +1,7 @@
-name: Android APK Build
+name: Yusuf AI APK Build
 on:
   push:
-    branches: [ "main", "yusuf-ai" ]
+    branches: [ "yusuf-ai" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,25 +20,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build all debug APKs
+      - name: Build Yusuf AI APK
         env:
           YUSUF_AI_API_URL: ${{ vars.YUSUF_AI_API_URL }}
         run: |
           API_URL="$YUSUF_AI_API_URL"
-          if [ -z "$API_URL" ]; then API_URL="https://YOUR-RENDER-SERVICE.onrender.com/"; fi
-          gradle assembleDebug "-PYUSUF_AI_API_URL=$API_URL"
-      - name: Upload GTA 7 APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: gta7-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - name: Upload GTA Chat APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: gta-chat-debug-apk
-          path: chatapp/build/outputs/apk/debug/chatapp-debug.apk
-          if-no-files-found: error
+          if [ -z "$API_URL" ]; then
+            echo "::error::Repository Variable YUSUF_AI_API_URL is missing."
+            exit 1
+          fi
+          gradle :yusufai:assembleDebug "-PYUSUF_AI_API_URL=$API_URL"
       - name: Upload Yusuf AI APK
         uses: actions/upload-artifact@v4
         with:
