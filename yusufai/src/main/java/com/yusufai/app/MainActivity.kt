@@ -9,6 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.speech.RecognizerIntent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -48,6 +52,8 @@ class MainActivity : Activity() {
     private lateinit var drawerScrim: View
     private var pendingCodeSave: String? = null
     private var attachmentPopup: PopupWindow? = null
+    private var pendingImageBase64: String? = null
+    private var pendingImageMime: String = "image/jpeg"
     private val requestFile = 4101
     private val requestSpeech = 4102
     private val requestSaveCode = 4103
@@ -459,14 +465,22 @@ class MainActivity : Activity() {
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         send.isEnabled = false
         val requestMessages = JSONArray(messages.toString())
+        val imageToAnalyze = pendingImageBase64
+        val imageMime = pendingImageMime
+        pendingImageBase64 = null
         Thread {
             try {
-                val body = JSONObject()
-                    .put("model", models[model.selectedItemPosition].second)
-                    .put("messages", requestMessages)
-                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val payload = if (imageToAnalyze != null) {
+                    JSONObject().put("imageBase64", imageToAnalyze).put("mimeType", imageMime)
+                        .put("prompt", text.ifBlank { "Bu görseli açıkla." })
+                } else {
+                    JSONObject().put("model", models[model.selectedItemPosition].second)
+                        .put("messages", requestMessages)
+                }
+                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val endpoint = if (imageToAnalyze != null) "/api/vision" else "/api/chat"
                 val request = Request.Builder()
-                    .url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/chat")
+                    .url(BuildConfig.API_BASE_URL.trimEnd('/') + endpoint)
                     .post(body).build()
                 client.newCall(request).execute().use { response ->
                     val json = JSONObject(response.body?.string() ?: "{}")
@@ -635,23 +649,34 @@ class MainActivity : Activity() {
                 if (spoken.isNotBlank()) prompt.append(if (prompt.text.isNullOrBlank()) spoken else " $spoken")
             }
             requestPhoto -> {
-                Toast.makeText(this, "Fotoğraf seçildi. Görseli Yusuf AI ile analiz etme özelliği henüz sunucuya bağlanmadı.", Toast.LENGTH_LONG).show()
+                val uri = data.data ?: return
+                try {
+                    val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    if (bitmap != null) attachImage(bitmap)
+                    else Toast.makeText(this, "Fotoğraf okunamadı.", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Fotoğraf açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
             requestCamera -> {
-                Toast.makeText(this, "Fotoğraf çekildi. Görsel analizi henüz aktif değil.", Toast.LENGTH_LONG).show()
+                val bitmap = data.extras?.get("data") as? Bitmap
+                if (bitmap != null) attachImage(bitmap)
+                else Toast.makeText(this, "Kameradan fotoğraf alınamadı.", Toast.LENGTH_LONG).show()
             }
             requestFile -> {
                 val uri: Uri = data.data ?: return
                 try {
                     val name = queryDisplayName(uri)
                     val mime = contentResolver.getType(uri).orEmpty()
-                    if (mime.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) ||
+                    if (name.endsWith(".pdf", true) || mime == "application/pdf") {
+                        uploadPdf(uri, name)
+                    } else if (mime.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) ||
                         name.endsWith(".json", true) || name.endsWith(".kt", true) || name.endsWith(".py", true) ||
                         name.endsWith(".js", true) || name.endsWith(".java", true) || name.endsWith(".xml", true)) {
                         val content = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(30000) }.orEmpty()
                         prompt.append("\n\n[Ekli dosya: $name]\n$content")
                     } else {
-                        Toast.makeText(this, "Şimdilik metin/kod dosyaları okunabiliyor. Görsel ve PDF analizi henüz bağlı değil.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Bu dosya türü desteklenmiyor. PDF, metin ve kod dosyası seçebilirsin.", Toast.LENGTH_LONG).show()
                     }
                 } catch (e: Exception) {
                     Toast.makeText(this, "Dosya okunamadı: ${e.message}", Toast.LENGTH_LONG).show()
@@ -667,6 +692,57 @@ class MainActivity : Activity() {
                 } finally { pendingCodeSave = null }
             }
         }
+    }
+
+    private fun attachImage(source: Bitmap) {
+        try {
+            val maxSide = 1600
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height))
+            val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt(), (source.height * scale).toInt(), true) else source
+            val output = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+            val bytes = output.toByteArray()
+            if (bytes.size > 7 * 1024 * 1024) {
+                Toast.makeText(this, "Görsel çok büyük. Daha küçük bir fotoğraf seç.", Toast.LENGTH_LONG).show()
+                return
+            }
+            pendingImageBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            pendingImageMime = "image/jpeg"
+            if (prompt.text.isNullOrBlank()) prompt.setText("Bu fotoğrafı analiz et.")
+            Toast.makeText(this, "Fotoğraf eklendi. Analiz için gönder tuşuna bas.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Fotoğraf hazırlanamadı: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun uploadPdf(uri: Uri, name: String) {
+        send.isEnabled = false
+        Toast.makeText(this, "PDF sunucuya gönderiliyor…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("PDF okunamadı.")
+                if (bytes.size > 8 * 1024 * 1024) throw IllegalStateException("PDF en fazla 8 MB olabilir.")
+                val payload = JSONObject().put("fileName", name).put("mimeType", "application/pdf")
+                    .put("fileBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder().url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/document").post(payload).build()
+                client.newCall(request).execute().use { response ->
+                    val json = JSONObject(response.body?.string() ?: "{}")
+                    if (!response.isSuccessful) throw IllegalStateException(json.optString("error", "PDF işlenemedi."))
+                    val extracted = json.optString("text")
+                    runOnUiThread {
+                        prompt.append("\n\n[PDF: $name | ${json.optInt("pages")} sayfa]\n$extracted\n\nBu PDF'yi incele ve sorularıma cevap ver.")
+                        send.isEnabled = true
+                        Toast.makeText(this, "PDF okundu. Mesajını yazıp gönderebilirsin.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    send.isEnabled = true
+                    Toast.makeText(this, "PDF hatası: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun queryDisplayName(uri: Uri): String {
