@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         drawerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(24), dp(14), dp(16))
-            setBackgroundColor(Color.rgb(16, 16, 16))
+            setBackgroundColor(Color.WHITE)
             visibility = View.GONE
             elevation = dp(16).toFloat()
         }
@@ -157,49 +157,77 @@ class MainActivity : Activity() {
 
     private fun showChatsMenu() {
         drawerPanel.removeAllViews()
-        val heading = TextView(this).apply {
-            text = "YUSUF AI"
-            textSize = 22f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(8), dp(8), dp(8), dp(22))
+        drawerPanel.setBackgroundColor(Color.WHITE)
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(4), dp(24))
         }
-        drawerPanel.addView(heading)
-        val newChat = TextView(this).apply {
-            text = "＋   Yeni sohbet"
+        val brand = TextView(this).apply {
+            text = "Yusuf AI"
+            textSize = 26f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(Color.BLACK)
+        }
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val search = TextView(this).apply {
+            text = "⌕"
+            textSize = 32f
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            background = rounded(Color.rgb(245, 245, 245), dp(28))
+            setOnClickListener { showChatSearch() }
+        }
+        header.addView(search, LinearLayout.LayoutParams(dp(48), dp(48)))
+        drawerPanel.addView(header)
+
+        val modelRow = TextView(this).apply {
+            text = "⚙   Model seçimi"
             textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(15), dp(12), dp(15))
-            background = rounded(Color.rgb(38, 38, 38), dp(14))
+            setTextColor(Color.BLACK)
+            setPadding(dp(12), dp(14), dp(12), dp(14))
             setOnClickListener {
                 closeChatsDrawer()
-                createChat()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Yapay zeka modeli")
+                    .setSingleChoiceItems(models.map { it.first }.toTypedArray(), model.selectedItemPosition) { dialog, which ->
+                        model.setSelection(which)
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Kapat", null)
+                    .show()
             }
         }
-        drawerPanel.addView(newChat, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(24)
+        drawerPanel.addView(modelRow, LinearLayout.LayoutParams(-1, -2))
+
+        val divider = View(this).apply { setBackgroundColor(Color.rgb(225, 225, 225)) }
+        drawerPanel.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(16); bottomMargin = dp(18)
         })
-        val section = TextView(this).apply {
-            text = "SON SOHBETLER"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(145, 145, 145))
-            setPadding(dp(10), dp(4), dp(10), dp(12))
+
+        val historyTitle = TextView(this).apply {
+            text = "Sohbet geçmişi"
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.rgb(90, 90, 90))
+            setPadding(dp(8), dp(4), dp(8), dp(12))
         }
-        drawerPanel.addView(section)
+        drawerPanel.addView(historyTitle)
+
         val history = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (i in conversations.length() - 1 downTo 0) {
             val c = conversations.optJSONObject(i) ?: continue
             val index = i
             val label = TextView(this).apply {
-                text = (if (index == currentIndex) "●  " else "    ") + c.optString("title", "Yeni sohbet")
-                textSize = 15f
-                setTextColor(if (index == currentIndex) Color.WHITE else Color.rgb(205, 205, 205))
+                text = c.optString("title", "Yeni sohbet")
+                textSize = 15.5f
+                setTextColor(Color.BLACK)
                 maxLines = 2
-                setPadding(dp(12), dp(15), dp(10), dp(15))
-                background = if (index == currentIndex) rounded(Color.rgb(38, 38, 38), dp(12))
-                    else rounded(Color.TRANSPARENT, dp(12))
+                setPadding(dp(12), dp(14), dp(10), dp(14))
+                background = if (index == currentIndex) rounded(Color.rgb(235, 235, 235), dp(10))
+                    else rounded(Color.TRANSPARENT, dp(10))
                 setOnClickListener {
                     currentIndex = index
                     saveChats()
@@ -208,22 +236,92 @@ class MainActivity : Activity() {
                 }
             }
             list.addView(label, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(3)
+                bottomMargin = dp(2)
             })
         }
         history.addView(list)
         drawerPanel.addView(history, LinearLayout.LayoutParams(-1, 0, 1f))
-        val footer = TextView(this).apply {
-            text = "Yusuf AI  •  Sohbet geçmişin bu cihazda saklanır"
-            textSize = 11f
-            setTextColor(Color.rgb(120, 120, 120))
-            setPadding(dp(8), dp(14), dp(8), dp(4))
+
+        val bottomDivider = View(this).apply { setBackgroundColor(Color.rgb(225, 225, 225)) }
+        drawerPanel.addView(bottomDivider, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(12); bottomMargin = dp(12)
+        })
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        val newChat = TextView(this).apply {
+            text = "✎   Sohbet"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = rounded(Color.BLACK, dp(28))
+            setOnClickListener {
+                closeChatsDrawer()
+                createChat()
+            }
+        }
+        footer.addView(newChat, LinearLayout.LayoutParams(0, dp(54), 1f))
+        val settings = TextView(this).apply {
+            text = "⚙"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            background = rounded(Color.rgb(245, 245, 245), dp(28))
+            setOnClickListener {
+                closeChatsDrawer()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Yusuf AI ayarları")
+                    .setItems(arrayOf("GPT-OSS 20B", "GPT-OSS 120B")) { _, which -> model.setSelection(which) }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            }
+        }
+        footer.addView(settings, LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+            leftMargin = dp(12)
+        })
         drawerPanel.addView(footer)
         drawerScrim.visibility = View.VISIBLE
         drawerPanel.visibility = View.VISIBLE
-        drawerPanel.translationX = -dp(300).toFloat()
-        drawerPanel.animate().translationX(0f).setDuration(180).start()
+        drawerPanel.translationX = -dp(310).toFloat()
+        drawerPanel.animate().translationX(0f).setDuration(200).start()
+    }
+
+    private fun showChatSearch() {
+        val field = EditText(this).apply {
+            hint = "Sohbetlerde ara"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Sohbet ara")
+            .setView(field)
+            .setNegativeButton("Kapat", null)
+            .setPositiveButton("Ara") { _, _ ->
+                val query = field.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    val matches = ArrayList<Int>()
+                    val labels = ArrayList<String>()
+                    for (i in conversations.length() - 1 downTo 0) {
+                        val title = conversations.optJSONObject(i)?.optString("title", "Yeni sohbet") ?: continue
+                        if (title.contains(query, ignoreCase = true)) {
+                            matches.add(i)
+                            labels.add(title)
+                        }
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Arama sonuçları")
+                        .setItems(labels.toTypedArray()) { _, which ->
+                            currentIndex = matches[which]
+                            saveChats()
+                            closeChatsDrawer()
+                            renderMessages()
+                        }
+                        .setNegativeButton("Kapat", null)
+                        .show()
+                }
+            }
+            .show()
     }
 
     private fun closeChatsDrawer() {
