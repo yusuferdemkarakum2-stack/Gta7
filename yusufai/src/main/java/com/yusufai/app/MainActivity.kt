@@ -8,6 +8,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var send: Button
     private lateinit var model: Spinner
     private lateinit var chatTitle: TextView
+    private lateinit var drawerPanel: LinearLayout
+    private lateinit var drawerScrim: View
 
     private val currentMessages: JSONArray
         get() = conversations.optJSONObject(currentIndex)?.optJSONArray("messages") ?: JSONArray()
@@ -110,7 +114,23 @@ class MainActivity : Activity() {
         }
         composer.addView(send, LinearLayout.LayoutParams(dp(48), dp(46)))
         root.addView(composer)
-        setContentView(root)
+        val frame = FrameLayout(this)
+        frame.addView(root, FrameLayout.LayoutParams(-1, -1))
+        drawerScrim = View(this).apply {
+            setBackgroundColor(0x99000000.toInt())
+            visibility = View.GONE
+            setOnClickListener { closeChatsDrawer() }
+        }
+        frame.addView(drawerScrim, FrameLayout.LayoutParams(-1, -1))
+        drawerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(24), dp(14), dp(16))
+            setBackgroundColor(Color.rgb(16, 16, 16))
+            visibility = View.GONE
+            elevation = dp(16).toFloat()
+        }
+        frame.addView(drawerPanel, FrameLayout.LayoutParams(dp(300), -1, Gravity.START))
+        setContentView(frame)
     }
 
     private fun loadChats() {
@@ -136,24 +156,82 @@ class MainActivity : Activity() {
     }
 
     private fun showChatsMenu() {
-        val labels = ArrayList<String>()
+        drawerPanel.removeAllViews()
+        val heading = TextView(this).apply {
+            text = "YUSUF AI"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(8), dp(8), dp(22))
+        }
+        drawerPanel.addView(heading)
+        val newChat = TextView(this).apply {
+            text = "＋   Yeni sohbet"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(15), dp(12), dp(15))
+            background = rounded(Color.rgb(38, 38, 38), dp(14))
+            setOnClickListener {
+                closeChatsDrawer()
+                createChat()
+            }
+        }
+        drawerPanel.addView(newChat, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(24)
+        })
+        val section = TextView(this).apply {
+            text = "SON SOHBETLER"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(145, 145, 145))
+            setPadding(dp(10), dp(4), dp(10), dp(12))
+        }
+        drawerPanel.addView(section)
+        val history = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (i in conversations.length() - 1 downTo 0) {
             val c = conversations.optJSONObject(i) ?: continue
-            val title = c.optString("title", "Sohbet")
-            labels.add(if (i == currentIndex) "✓  $title" else title)
-        }
-        val entries = arrayOf("＋  Yeni sohbet") + labels.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Sohbetler")
-            .setItems(entries) { _, which ->
-                if (which == 0) createChat() else {
-                    currentIndex = conversations.length() - which
+            val index = i
+            val label = TextView(this).apply {
+                text = (if (index == currentIndex) "●  " else "    ") + c.optString("title", "Yeni sohbet")
+                textSize = 15f
+                setTextColor(if (index == currentIndex) Color.WHITE else Color.rgb(205, 205, 205))
+                maxLines = 2
+                setPadding(dp(12), dp(15), dp(10), dp(15))
+                background = if (index == currentIndex) rounded(Color.rgb(38, 38, 38), dp(12))
+                    else rounded(Color.TRANSPARENT, dp(12))
+                setOnClickListener {
+                    currentIndex = index
                     saveChats()
+                    closeChatsDrawer()
                     renderMessages()
                 }
             }
-            .setNegativeButton("Kapat", null)
-            .show()
+            list.addView(label, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(3)
+            })
+        }
+        history.addView(list)
+        drawerPanel.addView(history, LinearLayout.LayoutParams(-1, 0, 1f))
+        val footer = TextView(this).apply {
+            text = "Yusuf AI  •  Sohbet geçmişin bu cihazda saklanır"
+            textSize = 11f
+            setTextColor(Color.rgb(120, 120, 120))
+            setPadding(dp(8), dp(14), dp(8), dp(4))
+        }
+        drawerPanel.addView(footer)
+        drawerScrim.visibility = View.VISIBLE
+        drawerPanel.visibility = View.VISIBLE
+        drawerPanel.translationX = -dp(300).toFloat()
+        drawerPanel.animate().translationX(0f).setDuration(180).start()
+    }
+
+    private fun closeChatsDrawer() {
+        if (!::drawerPanel.isInitialized) return
+        drawerPanel.animate().translationX(-dp(300).toFloat()).setDuration(150).withEndAction {
+            drawerPanel.visibility = View.GONE
+            drawerScrim.visibility = View.GONE
+        }.start()
     }
 
     private fun renderMessages() {
