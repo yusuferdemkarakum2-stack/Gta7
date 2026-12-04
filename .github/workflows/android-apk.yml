@@ -20,8 +20,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build both debug APKs
-        run: gradle assembleDebug
+      - name: Build all debug APKs
+        env:
+          YUSUF_AI_API_URL: ${{ vars.YUSUF_AI_API_URL }}
+        run: |
+          API_URL="$YUSUF_AI_API_URL"
+          if [ -z "$API_URL" ]; then API_URL="https://YOUR-RENDER-SERVICE.onrender.com/"; fi
+          gradle assembleDebug "-PYUSUF_AI_API_URL=$API_URL"
       - name: Upload GTA 7 APK
         uses: actions/upload-artifact@v4
         with:
