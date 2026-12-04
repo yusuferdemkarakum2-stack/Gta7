@@ -1,14 +1,14 @@
 package com.yusufai.app
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.content.Context
 import android.widget.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -19,109 +19,209 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
-    private val client = OkHttpClient.Builder()
-        .callTimeout(100, TimeUnit.SECONDS).build()
-    private val history = JSONArray()
-    private lateinit var transcript: TextView
-    private lateinit var prompt: EditText
-    private lateinit var model: Spinner
-    private lateinit var send: Button
+    private val client = OkHttpClient.Builder().callTimeout(100, TimeUnit.SECONDS).build()
     private val models = listOf(
         "GPT-OSS 20B" to "openai/gpt-oss-20b",
         "GPT-OSS 120B" to "openai/gpt-oss-120b"
     )
+    private val prefs by lazy { getSharedPreferences("yusuf_ai_chats", Context.MODE_PRIVATE) }
+    private var conversations = JSONArray()
+    private var currentIndex = 0
+    private lateinit var messageList: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var prompt: EditText
+    private lateinit var send: Button
+    private lateinit var model: Spinner
+    private lateinit var chatTitle: TextView
+
+    private val currentMessages: JSONArray
+        get() = conversations.optJSONObject(currentIndex)?.optJSONArray("messages") ?: JSONArray()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         window.decorView.systemUiVisibility = 0
+        loadChats()
         buildUi()
-        addMessage("Yusuf AI", "Merhaba! Ben Yusuf AI. Bir model seçip sohbete başlayabilirsin.")
+        renderMessages()
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.BLACK, Color.rgb(18, 18, 18)))
+            setPadding(dp(14), dp(8), dp(14), dp(10))
+            setBackgroundColor(Color.BLACK)
         }
-        val header = TextView(this).apply {
-            text = "YUSUF AI"
-            textSize = 27f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            letterSpacing = .12f
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        val menu = TextView(this).apply {
+            text = "☰"; textSize = 27f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); background = rounded(Color.rgb(28,28,28), dp(13))
+            setOnClickListener { showChatsMenu() }
         }
-        root.addView(header)
-        root.addView(TextView(this).apply {
-            text = "Groq destekli yapay zekâ asistanı"
-            textSize = 13f
-            setTextColor(Color.rgb(190, 190, 190))
-            setPadding(0, dp(4), 0, dp(16))
-        })
+        top.addView(menu, LinearLayout.LayoutParams(dp(48), dp(46)))
+        chatTitle = TextView(this).apply {
+            text = "Yusuf AI"; textSize = 19f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(14), 0, 0, 0); maxLines = 1
+        }
+        top.addView(chatTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        val newChat = TextView(this).apply {
+            text = "+"; textSize = 30f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); background = rounded(Color.rgb(28,28,28), dp(13))
+            setOnClickListener { createChat() }
+        }
+        top.addView(newChat, LinearLayout.LayoutParams(dp(46), dp(46)))
+        root.addView(top)
 
         model = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                models.map { it.first })
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, models.map { it.first })
+            setPadding(dp(6), dp(2), dp(6), dp(2))
         }
-        root.addView(model, LinearLayout.LayoutParams(-1, dp(48)))
-        transcript = TextView(this).apply {
-            textSize = 15f
-            setTextColor(Color.rgb(240, 235, 248))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            gravity = Gravity.TOP
-            background = rounded(Color.rgb(24, 24, 24), dp(16))
+        root.addView(model, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
+
+        scroll = ScrollView(this).apply { isFillViewport = true }
+        messageList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(14), dp(2), dp(14))
         }
-        val scroll = ScrollView(this).apply { addView(transcript) }
+        scroll.addView(messageList)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(14); bottomMargin = dp(12)
+            topMargin = dp(8); bottomMargin = dp(10)
         })
 
-        val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        prompt = EditText(this).apply {
-            hint = "Mesajını yaz..."
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(150, 150, 150))
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(Color.rgb(32, 32, 32), dp(14))
-            minLines = 1; maxLines = 4
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(5), dp(5))
+            background = rounded(Color.rgb(25,25,25), dp(24))
         }
-        composer.addView(prompt, LinearLayout.LayoutParams(0, dp(54), 1f))
+        prompt = EditText(this).apply {
+            hint = "Yusuf AI'ye mesaj yaz..."
+            textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+            background = rounded(Color.TRANSPARENT, dp(10))
+            minLines = 1; maxLines = 5
+        }
+        composer.addView(prompt, LinearLayout.LayoutParams(0, -2, 1f))
         send = Button(this).apply {
-            text = "Gönder"
-            isAllCaps = false
-            setTextColor(Color.BLACK)
-            background = rounded(Color.WHITE, dp(14))
+            text = "↑"; textSize = 23f; isAllCaps = false
+            setTextColor(Color.BLACK); background = rounded(Color.WHITE, dp(20))
             setOnClickListener { sendMessage() }
         }
-        composer.addView(send, LinearLayout.LayoutParams(dp(104), dp(54)).apply { leftMargin = dp(8) })
+        composer.addView(send, LinearLayout.LayoutParams(dp(48), dp(46)))
         root.addView(composer)
         setContentView(root)
     }
 
+    private fun loadChats() {
+        conversations = try { JSONArray(prefs.getString("conversations", "[]")) } catch (_: Exception) { JSONArray() }
+        if (conversations.length() == 0) addConversation()
+        currentIndex = prefs.getInt("current_index", 0).coerceIn(0, conversations.length() - 1)
+    }
+
+    private fun addConversation() {
+        conversations.put(JSONObject().put("title", "Yeni sohbet").put("messages", JSONArray()))
+        currentIndex = conversations.length() - 1
+        saveChats()
+    }
+
+    private fun createChat() {
+        addConversation()
+        renderMessages()
+    }
+
+    private fun saveChats() {
+        prefs.edit().putString("conversations", conversations.toString())
+            .putInt("current_index", currentIndex).apply()
+    }
+
+    private fun showChatsMenu() {
+        val labels = ArrayList<String>()
+        for (i in conversations.length() - 1 downTo 0) {
+            val c = conversations.optJSONObject(i) ?: continue
+            val title = c.optString("title", "Sohbet")
+            labels.add(if (i == currentIndex) "✓  $title" else title)
+        }
+        val entries = arrayOf("＋  Yeni sohbet") + labels.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Sohbetler")
+            .setItems(entries) { _, which ->
+                if (which == 0) createChat() else {
+                    currentIndex = conversations.length() - which
+                    saveChats()
+                    renderMessages()
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun renderMessages() {
+        messageList.removeAllViews()
+        val c = conversations.optJSONObject(currentIndex)
+        chatTitle.text = c?.optString("title", "Yusuf AI") ?: "Yusuf AI"
+        val messages = currentMessages
+        if (messages.length() == 0) {
+            val welcome = TextView(this).apply {
+                text = "Yusuf AI\n\nMerhaba! Sana nasıl yardımcı olabilirim?"
+                textSize = 20f; gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); setPadding(dp(22), dp(70), dp(22), dp(70))
+            }
+            messageList.addView(welcome, LinearLayout.LayoutParams(-1, -2))
+        } else {
+            for (i in 0 until messages.length()) {
+                val item = messages.optJSONObject(i) ?: continue
+                addBubble(item.optString("role"), item.optString("content"))
+            }
+        }
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun addBubble(role: String, message: String) {
+        val isUser = role == "user"
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (isUser) Gravity.END else Gravity.START
+            setPadding(dp(2), dp(5), dp(2), dp(5))
+        }
+        val bubble = TextView(this).apply {
+            text = message; textSize = 15.5f; setTextColor(Color.WHITE)
+            setPadding(dp(15), dp(11), dp(15), dp(11))
+            background = rounded(if (isUser) Color.rgb(48,48,48) else Color.rgb(17,17,17), dp(18))
+            setTextIsSelectable(true)
+        }
+        row.addView(bubble, LinearLayout.LayoutParams(0, -2, 0.88f))
+        messageList.addView(row, LinearLayout.LayoutParams(-1, -2))
+    }
+
     private fun sendMessage() {
         val text = prompt.text.toString().trim()
-        if (text.isEmpty()) return
-        if (BuildConfig.API_BASE_URL.contains("YOUR-RENDER-SERVICE")) {
-            addMessage("Sistem", "Önce Render'da backend'i yayınla, sonra API adresini APK yapılandırmasına ekleyip yeniden derle.")
-            return
-        }
+        if (text.isEmpty() || !send.isEnabled) return
         prompt.setText("")
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(prompt.windowToken, 0)
-        addMessage("Sen", text)
-        history.put(JSONObject().put("role", "user").put("content", text))
+        val messages = currentMessages
+        messages.put(JSONObject().put("role", "user").put("content", text))
+        val c = conversations.optJSONObject(currentIndex)
+        if (messages.length() == 1 && c != null) {
+            c.put("title", text.take(32))
+            chatTitle.text = text.take(32)
+        }
+        saveChats()
+        renderMessages()
+        val loading = TextView(this).apply {
+            text = "Yusuf AI düşünüyor…"; textSize = 14f; setTextColor(Color.LTGRAY)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        messageList.addView(loading)
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         send.isEnabled = false
-        addMessage("Yusuf AI", "Yanıt hazırlanıyor…")
+        val requestMessages = JSONArray(messages.toString())
         Thread {
             try {
                 val body = JSONObject()
                     .put("model", models[model.selectedItemPosition].second)
-                    .put("messages", history)
+                    .put("messages", requestMessages)
                     .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val request = Request.Builder()
                     .url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/chat")
@@ -130,32 +230,22 @@ class MainActivity : Activity() {
                     val json = JSONObject(response.body?.string() ?: "{}")
                     if (!response.isSuccessful) throw IllegalStateException(json.optString("error", "Sunucu hatası"))
                     val answer = json.optString("answer", "Boş yanıt")
-                    history.put(JSONObject().put("role", "assistant").put("content", answer))
                     runOnUiThread {
-                        removeLastLoading()
-                        addMessage("Yusuf AI", answer)
+                        messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                        saveChats()
+                        renderMessages()
                         send.isEnabled = true
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    removeLastLoading()
-                    addMessage("Hata", e.message ?: "Bağlantı kurulamadı.")
+                    messages.put(JSONObject().put("role", "assistant").put("content", "Bağlantı hatası: " + (e.message ?: "Tekrar dene.")))
+                    saveChats()
+                    renderMessages()
                     send.isEnabled = true
                 }
             }
         }.start()
-    }
-
-    private fun addMessage(who: String, message: String) {
-        val old = transcript.text.toString()
-        transcript.text = (if (old.isEmpty()) "" else "$old\n\n") + "$who\n$message"
-    }
-
-    private fun removeLastLoading() {
-        val lines = transcript.text.toString().split("\n\n").toMutableList()
-        if (lines.lastOrNull()?.contains("Yanıt hazırlanıyor") == true) lines.removeAt(lines.lastIndex)
-        transcript.text = lines.joinToString("\n\n")
     }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
