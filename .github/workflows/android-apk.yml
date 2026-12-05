@@ -35,3 +35,5 @@ jobs:
           name: gta-chat-debug-apk
           path: chatapp/build/outputs/apk/debug/chatapp-debug.apk
           if-no-files-found: error
+
+# Build diagnostic APK with visible crash details
