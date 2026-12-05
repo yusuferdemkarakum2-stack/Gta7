@@ -13,6 +13,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.filament.View as FilamentView
+import com.google.android.filament.utils.Manipulator
 import com.google.android.filament.utils.ModelViewer
 import java.nio.ByteBuffer
 import kotlin.math.PI
@@ -46,7 +47,12 @@ class MainActivity : Activity() {
 
 private class LuciaGameView(context: Context) : FrameLayout(context), Choreographer.FrameCallback {
     private val surface = SurfaceView(context)
-    private val viewer = ModelViewer(surface, manipulator = null)
+    private val cameraManipulator = Manipulator.Builder()
+        .targetPosition(0f, 0.85f, -4f)
+        .orbitHomePosition(0f, 2.3f, 0.8f)
+        .viewport(max(1, surface.width), max(1, surface.height))
+        .build(Manipulator.Mode.ORBIT)
+    private val viewer = ModelViewer(surface, manipulator = cameraManipulator)
     private val hud = LuciaHud(context) { x, y, run ->
         inputX = x
         inputY = y
@@ -78,7 +84,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        viewer.autoPlayAnimations = false
         viewer.view.setBlendMode(FilamentView.BlendMode.OPAQUE)
         viewer.view.setPostProcessingEnabled(false)
         val clearOptions = viewer.renderer.getClearOptions()
@@ -150,20 +155,20 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                 playerX = (playerX + moveX).coerceIn(-24f, 24f)
                 playerZ = (playerZ + moveZ).coerceIn(-24f, 24f)
                 facing = atan2(moveX, -moveZ)
+                val cx = max(1, surface.width) / 2
+                val cy = max(1, surface.height) / 2
+                cameraManipulator.grabBegin(cx, cy, true)
+                cameraManipulator.grabUpdate(
+                    cx - (moveX * surface.width * 0.18f).toInt(),
+                    cy + (moveZ * surface.height * 0.18f).toInt()
+                )
+                cameraManipulator.grabEnd()
                 gait += dt * if (running) 10.5f else 7.2f
             }
 
             updateLuciaTransform()
             updateLuciaWalk(moving)
-            val targetZ = playerZ - 4f
-            val cameraDistance = if (running) 5.2f else 4.7f
-            val eyeX = playerX - sin(facing) * cameraDistance
-            val eyeZ = targetZ + kotlin.math.cos(facing) * cameraDistance
-            viewer.camera.lookAt(
-                eyeX.toDouble(), 2.15, eyeZ.toDouble(),
-                playerX.toDouble(), 0.85, targetZ.toDouble(),
-                0.0, 1.0, 0.0
-            )
+            cameraManipulator.update(dt)
         }
 
         viewer.render(frameTimeNanos)
