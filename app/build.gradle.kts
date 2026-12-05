@@ -9,9 +9,10 @@ android {
         applicationId = "com.gta7.mobile"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2-lucia"
     }
+    sourceSets.getByName("main").assets.srcDir("../assets")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -21,4 +22,7 @@ android {
     }
 }
 dependencies {
+    implementation("com.google.android.filament:filament-android:1.56.0")
+    implementation("com.google.android.filament:gltfio-android:1.56.0")
+    implementation("com.google.android.filament:filament-utils-android:1.56.0")
 }

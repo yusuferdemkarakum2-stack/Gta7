@@ -3,97 +3,265 @@ package com.gta7.mobile
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Color
-import android.opengl.GLES20
-import android.opengl.GLSurfaceView
+import android.graphics.Paint
 import android.opengl.Matrix
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import com.google.android.filament.View as FilamentView
+import com.google.android.filament.utils.ModelViewer
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class MainActivity : Activity() {
-    private lateinit var game: GameView
+    private lateinit var game: LuciaGameView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-        game = GameView(this)
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        game = LuciaGameView(this)
         setContentView(game)
     }
-    override fun onPause() { super.onPause(); game.pauseGame() }
-    override fun onResume() { super.onResume(); game.resumeGame() }
+
+    override fun onPause() {
+        game.stopLoop()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::game.isInitialized) game.startLoop()
+    }
 }
 
-private class GameView(context: Context) : FrameLayout(context) {
-    private val glView = GLSurfaceView(context)
-    private val scene = CityRenderer()
-    private val hud = JoystickHud(context) { x, y, run ->
-        scene.setJoystick(x, y, run)
+private class LuciaGameView(context: Context) : FrameLayout(context), Choreographer.FrameCallback {
+    private val surface = SurfaceView(context)
+    private val viewer = ModelViewer(surface, manipulator = null)
+    private val hud = LuciaHud(context) { x, y, run ->
+        inputX = x
+        inputY = y
+        running = run
     }
+
+    @Volatile private var inputX = 0f
+    @Volatile private var inputY = 0f
+    @Volatile private var running = false
+
+    private var playerX = 0f
+    private var playerZ = 0f
+    private var facing = 0f
+    private var gait = 0f
+    private var lastFrame = 0L
+    private var loopStarted = false
+    private var modelReady = false
+
+    private val rootBase = FloatArray(16)
+    private var rootInstance = 0
+    private val boneBases = mutableMapOf<String, Pair<Int, FloatArray>>()
+    private val rotation = FloatArray(16)
+    private val rotated = FloatArray(16)
+    private val translation = FloatArray(16)
+    private val rootMatrix = FloatArray(16)
+
     init {
-        glView.setEGLContextClientVersion(2)
-        glView.setRenderer(scene)
-        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        surface.setZOrderOnTop(false)
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        viewer.autoPlayAnimations = false
+        viewer.view.blendMode = FilamentView.BlendMode.OPAQUE
+        viewer.view.isPostProcessingEnabled = false
+        viewer.renderer.clearOptions = viewer.renderer.clearOptions.apply {
+            clear = true
+            clearColor = doubleArrayOf(0.38, 0.62, 0.78, 1.0)
+        }
+        loadLucia()
     }
-    fun pauseGame() { glView.onPause() }
-    fun resumeGame() { glView.onResume() }
+
+    private fun loadLucia() {
+        Thread {
+            try {
+                val bytes = context.assets.open("models/gta_6_lucia.glb").use { it.readBytes() }
+                post {
+                    try {
+                        viewer.loadModelGlb(ByteBuffer.wrap(bytes))
+                        val asset = viewer.asset ?: error("Filament model loader could not read Lucia GLB")
+                        viewer.transformToUnitCube()
+                        val tm = viewer.engine.transformManager
+                        rootInstance = tm.getInstance(asset.root)
+                        require(rootInstance != 0) { "Lucia model root transform is missing" }
+                        val base = tm.getTransform(rootInstance)
+                        System.arraycopy(base, 0, rootBase, 0, 16)
+
+                        // Animate Lucia's own skin joints, not a substitute box character.
+                        val jointNames = listOf(
+                            "leg left thigh_16",
+                            "leg right thigh_32",
+                            "leg left knee_14",
+                            "leg right knee_30",
+                            "arm left shoulder 1_60",
+                            "arm right shoulder 1_94"
+                        )
+                        for (name in jointNames) {
+                            val entity = asset.getFirstEntityByName(name)
+                            if (entity != 0) {
+                                val instance = tm.getInstance(entity)
+                                if (instance != 0) boneBases[name] = instance to tm.getTransform(instance)
+                            }
+                        }
+                        require(boneBases.size >= 4) { "Lucia skeleton joints were not found" }
+                        modelReady = true
+                        hud.setStatus("LUCIA HAZIR")
+                    } catch (_: Exception) {
+                        hud.setStatus("MODEL YUKLENEMEDI")
+                    }
+                }
+            } catch (_: Exception) {
+                post { hud.setStatus("MODEL DOSYASI YOK") }
+            }
+        }.start()
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!loopStarted) return
+        val dt = if (lastFrame == 0L) 1f / 60f
+            else ((frameTimeNanos - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrame = frameTimeNanos
+
+        if (modelReady) {
+            val ix = inputX
+            val iy = inputY
+            val power = sqrt(ix * ix + iy * iy).coerceAtMost(1f)
+            val moving = power > 0.08f
+            if (moving) {
+                val speed = if (running) 2.8f else 1.55f
+                val moveX = ix * speed * dt
+                val moveZ = iy * speed * dt
+                playerX = (playerX + moveX).coerceIn(-24f, 24f)
+                playerZ = (playerZ + moveZ).coerceIn(-24f, 24f)
+                facing = atan2(moveX, -moveZ)
+                gait += dt * if (running) 10.5f else 7.2f
+            }
+
+            updateLuciaTransform()
+            updateLuciaWalk(moving)
+            val targetZ = playerZ - 4f
+            val cameraDistance = if (running) 5.2f else 4.7f
+            val eyeX = playerX - sin(facing) * cameraDistance
+            val eyeZ = targetZ + kotlin.math.cos(facing) * cameraDistance
+            viewer.camera.lookAt(
+                eyeX.toDouble(), 2.15, eyeZ.toDouble(),
+                playerX.toDouble(), 0.85, targetZ.toDouble(),
+                0.0, 1.0, 0.0
+            )
+        }
+
+        viewer.render(frameTimeNanos)
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun updateLuciaTransform() {
+        if (rootInstance == 0) return
+        Matrix.setIdentityM(translation, 0)
+        Matrix.translateM(translation, 0, playerX, 1f, playerZ)
+        Matrix.setRotateM(rotation, 0, facing * 180f / PI.toFloat(), 0f, 1f, 0f)
+        Matrix.multiplyMM(rotated, 0, rotation, 0, rootBase, 0)
+        Matrix.multiplyMM(rootMatrix, 0, translation, 0, rotated, 0)
+        viewer.engine.transformManager.setTransform(rootInstance, rootMatrix)
+    }
+
+    private fun updateLuciaWalk(moving: Boolean) {
+        val phase = if (moving) sin(gait) else 0f
+        val stride = if (running) 34f else 23f
+        val kneeLeft = if (moving) max(0f, -phase) * (if (running) 48f else 28f) else 0f
+        val kneeRight = if (moving) max(0f, phase) * (if (running) 48f else 28f) else 0f
+
+        setJointRotation("leg left thigh_16", phase * stride)
+        setJointRotation("leg right thigh_32", -phase * stride)
+        setJointRotation("leg left knee_14", kneeLeft)
+        setJointRotation("leg right knee_30", kneeRight)
+        setJointRotation("arm left shoulder 1_60", -phase * stride * 0.58f)
+        setJointRotation("arm right shoulder 1_94", phase * stride * 0.58f)
+        viewer.animator?.updateBoneMatrices()
+    }
+
+    private fun setJointRotation(name: String, degrees: Float) {
+        val joint = boneBases[name] ?: return
+        Matrix.setRotateM(rotation, 0, degrees, 1f, 0f, 0f)
+        Matrix.multiplyMM(rotated, 0, joint.second, 0, rotation, 0)
+        viewer.engine.transformManager.setTransform(joint.first, rotated)
+    }
+
+    fun startLoop() {
+        if (loopStarted) return
+        loopStarted = true
+        lastFrame = 0L
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    fun stopLoop() {
+        loopStarted = false
+        Choreographer.getInstance().removeFrameCallback(this)
+        lastFrame = 0L
+    }
 }
 
-private class JoystickHud(context: Context, private val onMove: (Float, Float, Boolean) -> Unit) : View(context) {
+private class LuciaHud(context: Context, private val onMove: (Float, Float, Boolean) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
-    private val radius get() =  sixtyFive * density
-    private val sixtyFive = 65f
+    private val radius = 64f * density
+    private val centerX = 98f * density
+    private val centerY get() = height - 102f * density
+    private val runX get() = width - 88f * density
+    private val runY get() = height - 100f * density
     private var stickX = 0f
     private var stickY = 0f
     private var active = false
-    private var running = false
-    private var runPointer = false
-    private val runX get() = width - 88f * density
-    private val runY get() = height - 100f * density
-    private val centerX get() = 100f * density
-    private val centerY get() = height - 105f * density
+    private var runHeld = false
+    private var isRunning = false
+    private var status = "LUCIA YUKLENIYOR"
+
+    fun setStatus(value: String) {
+        status = value
+        postInvalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        paint.color = Color.argb(85, 15, 20, 28)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(80, 8, 14, 22)
+        canvas.drawRoundRect(16f * density, 12f * density, 190f * density, 42f * density, 12f, 12f, paint)
+        paint.color = Color.WHITE
+        paint.textSize = 12f * density
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(status, 103f * density, 31f * density, paint)
+
+        paint.color = Color.argb(85, 12, 18, 28)
         canvas.drawCircle(centerX, centerY, radius, paint)
-        paint.color = Color.argb(145, 220, 230, 240)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2.5f * density
+        paint.strokeWidth = 2f * density
+        paint.color = Color.argb(170, 235, 242, 248)
         canvas.drawCircle(centerX, centerY, radius, paint)
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(185, 235, 240, 245)
-        canvas.drawCircle(centerX + stickX * radius * 0.62f, centerY + stickY * radius * 0.62f, radius * 0.38f, paint)
-        paint.color = Color.argb(if (running) 220 else 135, 35, 45, 58)
-        canvas.drawCircle(runX, runY, 48f * density, paint)
+        paint.color = Color.argb(190, 235, 240, 246)
+        canvas.drawCircle(centerX + stickX * radius * 0.62f, centerY + stickY * radius * 0.62f, radius * 0.36f, paint)
+
+        paint.color = Color.argb(if (isRunning) 220 else 145, 20, 28, 40)
+        canvas.drawCircle(runX, runY, 46f * density, paint)
         paint.color = Color.WHITE
         paint.textSize = 14f * density
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("KOŞ", runX, runY + 5f * density, paint)
+        canvas.drawText("KOS", runX, runY + 5f * density, paint)
         paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 12f * density
-        canvas.drawText("HAREKET", centerX - 28f * density, centerY + radius + 20f * density, paint)
-    }
-
-    private fun updateStick(dx: Float, dy: Float): Boolean {
-        val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-        val scale = (length / radius).coerceAtMost(1f)
-        stickX = dx / length * scale
-        stickY = dy / length * scale
-        onMove(stickX, stickY, running)
-        invalidate()
-        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -102,169 +270,44 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float, B
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (event.x > width * 0.68f && event.y > height * 0.58f) {
-                    runPointer = true; running = !running; onMove(stickX, stickY, running); invalidate(); return true
+                    runHeld = true
+                    isRunning = !isRunning
+                    onMove(stickX, stickY, isRunning)
+                    invalidate()
+                    return true
                 }
-                if ((dx * dx + dy * dy) > radius * radius * 2.2f) return false
+                if (dx * dx + dy * dy > radius * radius * 2.3f) return false
                 active = true
                 updateStick(dx, dy)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (runPointer) return true
+                if (runHeld) return true
                 if (!active) return false
                 updateStick(dx, dy)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (runPointer) { runPointer = false }
-                if (active) { active = false; stickX = 0f; stickY = 0f }
-                onMove(stickX, stickY, running)
+                runHeld = false
+                if (active) {
+                    active = false
+                    stickX = 0f
+                    stickY = 0f
+                }
+                onMove(stickX, stickY, isRunning)
                 invalidate()
                 return true
             }
         }
-        return active || runPointer
-    }
-}
-
-
-private class CityRenderer : GLSurfaceView.Renderer {
-    @Volatile private var playerX = 0f
-    @Volatile private var playerZ = 1f
-    @Volatile private var joystickX = 0f
-    @Volatile private var joystickY = 0f
-    @Volatile private var isRunning = false
-    private var gaitPhase = 0f
-    private var facingAngle = 0f
-    private var program = 0
-    private var positionHandle = 0
-    private var colorHandle = 0
-    private var matrixHandle = 0
-    private val projection = FloatArray(16)
-    private val view = FloatArray(16)
-    private val vp = FloatArray(16)
-    private val model = FloatArray(16)
-    private val mvp = FloatArray(16)
-    private val vertices = floatArrayOf(
-        -0.5f,-0.5f,0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f,
-        0.5f,-0.5f,-0.5f, -0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f, 0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f, 0.5f,0.5f,-0.5f,
-        -0.5f,-0.5f,-0.5f, -0.5f,-0.5f,0.5f, -0.5f,0.5f,0.5f, -0.5f,-0.5f,-0.5f, -0.5f,0.5f,0.5f, -0.5f,0.5f,-0.5f,
-        0.5f,-0.5f,0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,-0.5f, 0.5f,0.5f,0.5f,
-        -0.5f,0.5f,0.5f, 0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f,
-        -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,0.5f
-    )
-    private val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(vertices); position(0) }
-    // Reuse one color buffer; per-cube allocations caused heavy garbage collection
-    // and visible frame glitches while the character was moving.
-    private val colorValues = FloatArray(36 * 4)
-    private val colorBuffer: FloatBuffer = ByteBuffer.allocateDirect(colorValues.size * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
-
-    fun setJoystick(x: Float, y: Float, run: Boolean) { joystickX = x; joystickY = y; isRunning = run }
-
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.48f, 0.72f, 0.88f, 1f)
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        val vs = "uniform mat4 uMVP; attribute vec3 aPosition; attribute vec4 aColor; varying vec4 vColor; void main(){ gl_Position=uMVP*vec4(aPosition,1.0); vColor=aColor; }"
-        val fs = "precision mediump float; varying vec4 vColor; void main(){ gl_FragColor=vColor; }"
-        val v = shader(GLES20.GL_VERTEX_SHADER, vs)
-        val f = shader(GLES20.GL_FRAGMENT_SHADER, fs)
-        program = GLES20.glCreateProgram()
-        GLES20.glAttachShader(program, v); GLES20.glAttachShader(program, f); GLES20.glLinkProgram(program)
-        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
-        colorHandle = GLES20.glGetAttribLocation(program, "aColor")
-        matrixHandle = GLES20.glGetUniformLocation(program, "uMVP")
+        return active || runHeld
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
-        Matrix.perspectiveM(projection, 0, 58f, width.toFloat() / max(1, height), 0.1f, 100f)
-    }
-
-    override fun onDrawFrame(gl: GL10?) {
-        val inputPower = sqrt(joystickX * joystickX + joystickY * joystickY).coerceAtMost(1f)
-        val speed = if (isRunning) 0.12f else 0.065f
-        // Camera-relative movement, as in a classic third-person action game.
-        val moveX = kotlin.math.cos(facingAngle) * joystickX + kotlin.math.sin(facingAngle) * joystickY
-        val moveZ = -kotlin.math.sin(facingAngle) * joystickX + kotlin.math.cos(facingAngle) * joystickY
-        playerX = (playerX + moveX * speed).coerceIn(-10f, 10f)
-        playerZ = (playerZ + moveZ * speed).coerceIn(-8f, 18f)
-        if (inputPower > 0.08f) {
-            facingAngle = kotlin.math.atan2(moveX, -moveZ)
-            gaitPhase += if (isRunning) 0.34f else 0.19f
-        }
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        val x = playerX; val z = playerZ
-        // Third-person camera follows behind the character's facing direction.
-        val camX = x - kotlin.math.sin(facingAngle) * 11f
-        val camZ = z - kotlin.math.cos(facingAngle) * 11f
-        Matrix.setLookAtM(view, 0, camX, 7.5f, camZ, x, 0.65f, z, 0f, 1f, 0f)
-        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
-        GLES20.glUseProgram(program)
-        vertexBuffer.position(0)
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, vertexBuffer)
-        GLES20.glEnableVertexAttribArray(positionHandle)
-        GLES20.glEnableVertexAttribArray(colorHandle)
-        cube(0f,-0.35f,0f,32f,0.5f,42f,0.25f,0.29f,0.32f)
-        cube(0f,-0.08f,0f,5.8f,0.08f,42f,0.12f,0.13f,0.15f)
-        for (i in -2..2) cube(i*2.7f,0.01f,0f,0.07f,0.025f,42f,0.92f,0.83f,0.42f)
-        for (side in listOf(-1f,1f)) for (i in 0..8) {
-            val bz = -17f + i*4.5f
-            val h = 2.5f + ((i*7)%5)*0.8f
-            val bx = side*(5.2f+(i%3)*1.4f)
-            cube(bx,h/2f,bz,2.8f,h,3.2f,if(i%2==0)0.62f else 0.48f,if(i%3==0)0.57f else 0.53f,0.48f)
-            cube(bx,h+0.04f,bz,2.85f,0.12f,3.25f,0.28f,0.31f,0.34f)
-            for (floor in 0 until (h/0.8f).toInt()) cube(bx,0.5f+floor*0.8f,bz+1.615f,0.42f,0.34f,0.035f,0.22f,0.72f,0.88f)
-        }
-        // Lightweight player model in the same GLES2 context.
-        val yaw = Math.toDegrees(facingAngle.toDouble()).toFloat()
-        val walk = if (inputPower > 0.08f) kotlin.math.sin(gaitPhase) * (if (isRunning) 0.72f else 0.42f) else 0f
-        drawBox(x, 0.98f, z, 0.48f, 0.72f, 0.28f, 0.12f, 0.22f, 0.62f, yaw, 0f)
-        drawBox(x, 1.53f, z, 0.34f, 0.34f, 0.32f, 0.78f, 0.58f, 0.43f, yaw, 0f)
-        drawBox(x, 1.73f, z, 0.36f, 0.12f, 0.34f, 0.16f, 0.10f, 0.08f, yaw, 0f)
-        drawBox(x - 0.31f, 1.02f, z, 0.16f, 0.62f, 0.17f, 0.72f, 0.52f, 0.39f, yaw, walk * 22f)
-        drawBox(x + 0.31f, 1.02f, z, 0.16f, 0.62f, 0.17f, 0.72f, 0.52f, 0.39f, yaw, -walk * 22f)
-        drawBox(x - 0.14f, 0.39f, z, 0.19f, 0.68f, 0.20f, 0.10f, 0.12f, 0.18f, yaw, -walk * 35f)
-        drawBox(x + 0.14f, 0.39f, z, 0.19f, 0.68f, 0.20f, 0.10f, 0.12f, 0.18f, yaw, walk * 35f)
-    }
-
-    private fun cubePart(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float) {
-        drawBox(x,y,z,sx,sy,sz,r,g,b,yaw,0f)
-    }
-
-    private fun cubeLimb(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float,pitch: Float) {
-        drawBox(x,y,z,sx,sy,sz,r,g,b,yaw,Math.toDegrees(pitch.toDouble()).toFloat())
-    }
-
-    private fun drawBox(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float,pitch: Float) {
-        Matrix.setIdentityM(model,0)
-        Matrix.translateM(model,0,x,y,z)
-        Matrix.rotateM(model,0,yaw,0f,1f,0f)
-        Matrix.rotateM(model,0,pitch,1f,0f,0f)
-        Matrix.scaleM(model,0,sx,sy,sz)
-        Matrix.multiplyMM(mvp,0,vp,0,model,0)
-        GLES20.glUniformMatrix4fv(matrixHandle,1,false,mvp,0)
-        for(i in 0 until 36) {
-            val shade=if(i/6==4)1.18f else if(i/6==5)0.62f else 0.86f
-            colorValues[i*4]=(r*shade).coerceAtMost(1f)
-            colorValues[i*4+1]=(g*shade).coerceAtMost(1f)
-            colorValues[i*4+2]=(b*shade).coerceAtMost(1f)
-            colorValues[i*4+3]=1f
-        }
-        colorBuffer.position(0)
-        colorBuffer.put(colorValues)
-        colorBuffer.position(0)
-        GLES20.glVertexAttribPointer(colorHandle,4,GLES20.GL_FLOAT,false,0,colorBuffer)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36)
-    }
-
-    private fun cube(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float) {
-        drawBox(x,y,z,sx,sy,sz,r,g,b,0f,0f)
-    }
-
-    private fun shader(type:Int,source:String):Int {
-        val s=GLES20.glCreateShader(type)
-        GLES20.glShaderSource(s,source); GLES20.glCompileShader(s)
-        return s
+    private fun updateStick(dx: Float, dy: Float) {
+        val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        val scale = (length / radius).coerceAtMost(1f)
+        stickX = dx / length * scale
+        stickY = dy / length * scale
+        onMove(stickX, stickY, isRunning)
+        invalidate()
     }
 }
