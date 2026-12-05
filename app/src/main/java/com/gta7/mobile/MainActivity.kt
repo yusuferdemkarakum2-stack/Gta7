@@ -85,7 +85,6 @@ class MainActivity : Activity() {
 
 private class LuciaGameView(context: Context) : FrameLayout(context), Choreographer.FrameCallback {
     private val surface = SurfaceView(context)
-    // Free-look manipulator kept only for initial setup; we drive camera manually for third-person follow.
     private val cameraManipulator = Manipulator.Builder()
         .targetPosition(0f, 0.9f, 0f)
         .orbitHomePosition(0f, 2.4f, 4.5f)
@@ -121,7 +120,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     private val translation = FloatArray(16)
     private val rootMatrix = FloatArray(16)
 
-    // Smooth camera follow
+    // Smooth third-person camera
     private var camX = 0f
     private var camY = 2.4f
     private var camZ = 4.5f
@@ -151,7 +150,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         viewer.view.setPostProcessingEnabled(false)
         val clearOptions = viewer.renderer.getClearOptions()
         clearOptions.clear = true
-        // Slightly more GTA-like sky
         clearOptions.clearColor = floatArrayOf(0.42f, 0.58f, 0.72f, 1.0f)
         viewer.renderer.setClearOptions(clearOptions)
         loadLucia()
@@ -171,7 +169,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
             scene.addEntity(entity)
             lightEntities.add(entity)
         }
-        // Warm key light + cooler fill
         addDirectional(1.0f, 0.94f, 0.84f, 95000f, -0.45f, -1.0f, -0.35f)
         addDirectional(0.72f, 0.82f, 1.0f, 28000f, 0.55f, -0.35f, 0.65f)
     }
@@ -191,7 +188,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                         val base = tm.getTransform(rootInstance, FloatArray(16))
                         System.arraycopy(base, 0, rootBase, 0, 16)
 
-                        // Lucia skeleton joints used for procedural walk cycle
                         val jointNames = listOf(
                             "root hips_239", "pelvis_33",
                             "spine lower_238", "spine upper_237",
@@ -251,7 +247,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                 facing = atan2(moveX, -moveZ)
                 gait += dt * if (running) 11.2f else 7.6f
             } else {
-                // Slowly settle gait so idle pose is clean
                 gait *= 0.92f
             }
 
@@ -293,9 +288,17 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         lookY += (targetLookY - lookY) * smooth
         lookZ += (targetLookZ - lookZ) * smooth
 
-        // Drive the manipulator look-at so Filament camera follows
-        cameraManipulator.lookAt(camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
-        cameraManipulator.update(dt)
+        // Directly set Filament camera (ModelViewer would overwrite from manipulator otherwise)
+        try {
+            viewer.camera.lookAt(
+                camX.toDouble(), camY.toDouble(), camZ.toDouble(),
+                lookX.toDouble(), lookY.toDouble(), lookZ.toDouble(),
+                0.0, 1.0, 0.0
+            )
+        } catch (_: Throwable) {
+            // fallback: keep manipulator update
+            cameraManipulator.update(dt)
+        }
     }
 
     private fun showDiagnostic(title: String, error: Throwable) {
@@ -345,7 +348,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     }
 
     private fun updateLuciaWalk(moving: Boolean) {
-        // Full-body procedural walk / run cycle on Lucia's real skeleton
         val phase = if (moving) gait else 0f
         val wave = sin(phase)
         val opposite = sin(phase + PI.toFloat())
@@ -358,7 +360,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         val leftKnee = max(0f, sin(phase - 0.55f)) * kneeAmount
         val rightKnee = max(0f, sin(phase + PI.toFloat() - 0.55f)) * kneeAmount
 
-        // Legs
         setJointRotation("leg left thigh_16", leftThigh)
         setJointRotation("leg left thigh twist_15", wave * 2.2f)
         setJointRotation("leg left knee_14", leftKnee)
@@ -373,7 +374,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         setJointRotation("leg right metatarsals_28", max(0f, -opposite) * 10f)
         setJointRotation("leg right toes_27", max(0f, -opposite) * 5f)
 
-        // Arms (counter swing)
         setJointRotation("arm left shoulder 1_60", -wave * armAmount)
         setJointRotation("arm left shoulder 2_57", -wave * armAmount * 0.32f)
         setJointRotation("arm left shoulder twist_56", -wave * 2.8f)
@@ -386,7 +386,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         setJointRotation("arm right elbow_89", 10f + max(0f, opposite) * 10f)
         setJointRotation("arm right wrist_87", -opposite * 2.5f)
 
-        // Torso / head subtle counter motion
         setJointRotation("pelvis_33", wave * 1.6f, 0f, 1f, 0f)
         setJointRotation("spine lower_238", -wave * 1.1f, 0f, 0f, 1f)
         setJointRotation("spine upper_237", wave * 0.70f, 0f, 0f, 1f)
@@ -455,7 +454,6 @@ private class LuciaHud(context: Context, private val onMove: (Float, Float, Bool
         paint.textAlign = Paint.Align.CENTER
         canvas.drawText(status, 117f * density, 30f * density, paint)
 
-        // Virtual stick
         paint.color = Color.argb(90, 12, 18, 28)
         canvas.drawCircle(centerX, centerY, radius, paint)
         paint.style = Paint.Style.STROKE
@@ -466,7 +464,6 @@ private class LuciaHud(context: Context, private val onMove: (Float, Float, Bool
         paint.color = Color.argb(200, 235, 240, 246)
         canvas.drawCircle(centerX + stickX * radius * 0.62f, centerY + stickY * radius * 0.62f, radius * 0.36f, paint)
 
-        // Run button
         paint.color = Color.argb(if (isRunning) 230 else 150, 20, 28, 40)
         canvas.drawCircle(runX, runY, 46f * density, paint)
         paint.color = Color.WHITE
