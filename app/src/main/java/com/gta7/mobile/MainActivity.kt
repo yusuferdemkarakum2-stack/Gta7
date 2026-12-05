@@ -13,6 +13,7 @@ import android.view.SurfaceView
 import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
+import com.google.android.filament.Filament
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.Manipulator
 import com.google.android.filament.utils.ModelViewer
@@ -31,6 +32,8 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        // Filament native libraries must be initialized before ModelViewer/Engine creation.
+        Filament.init()
         game = LuciaGameView(this)
         setContentView(game)
     }
