@@ -79,12 +79,12 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         viewer.autoPlayAnimations = false
-        viewer.view.blendMode = FilamentView.BlendMode.OPAQUE
-        viewer.view.isPostProcessingEnabled = false
-        viewer.renderer.clearOptions = viewer.renderer.clearOptions.apply {
-            clear = true
-            clearColor = doubleArrayOf(0.38, 0.62, 0.78, 1.0)
-        }
+        viewer.view.setBlendMode(FilamentView.BlendMode.OPAQUE)
+        viewer.view.setPostProcessingEnabled(false)
+        val clearOptions = viewer.renderer.getClearOptions()
+        clearOptions.clear = true
+        clearOptions.clearColor = floatArrayOf(0.38f, 0.62f, 0.78f, 1.0f)
+        viewer.renderer.setClearOptions(clearOptions)
         loadLucia()
     }
 
@@ -100,7 +100,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                         val tm = viewer.engine.transformManager
                         rootInstance = tm.getInstance(asset.root)
                         require(rootInstance != 0) { "Lucia model root transform is missing" }
-                        val base = tm.getTransform(rootInstance)
+                        val base = tm.getTransform(rootInstance, null)
                         System.arraycopy(base, 0, rootBase, 0, 16)
 
                         // Animate Lucia's own skin joints, not a substitute box character.
@@ -116,7 +116,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                             val entity = asset.getFirstEntityByName(name)
                             if (entity != 0) {
                                 val instance = tm.getInstance(entity)
-                                if (instance != 0) boneBases[name] = instance to tm.getTransform(instance)
+                                if (instance != 0) boneBases[name] = instance to tm.getTransform(instance, null)
                             }
                         }
                         require(boneBases.size >= 4) { "Lucia skeleton joints were not found" }
