@@ -19,6 +19,7 @@ import com.google.android.filament.Filament
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.Manipulator
 import com.google.android.filament.utils.ModelViewer
+import com.google.android.filament.utils.Utils
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
         // Filament native libraries must be initialized before ModelViewer/Engine creation.
         try {
             Filament.init()
+            // Loads filament-utils JNI symbols used by Manipulator.nCreateBuilder().
+            Utils.init()
             game = LuciaGameView(this)
             setContentView(game)
         } catch (error: Throwable) {
