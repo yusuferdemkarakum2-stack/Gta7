@@ -5,9 +5,18 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
+import android.view.SurfaceView
+import com.google.android.filament.Renderer
+import com.google.android.filament.View
+import com.google.android.filament.utils.ModelViewer
+import java.nio.ByteBuffer
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -35,16 +44,21 @@ class MainActivity : Activity() {
 private class GameView(context: Context) : FrameLayout(context) {
     private val glView = GLSurfaceView(context)
     private val scene = CityRenderer()
-    private val hud = JoystickHud(context) { x, y, run -> scene.setJoystick(x, y, run) }
+    private val lucia = LuciaOverlay(context)
+    private val hud = JoystickHud(context) { x, y, run ->
+        scene.setJoystick(x, y, run)
+        lucia.setJoystick(x, y, run)
+    }
     init {
         glView.setEGLContextClientVersion(2)
         glView.setRenderer(scene)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(lucia, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
-    fun pauseGame() = glView.onPause()
-    fun resumeGame() = glView.onResume()
+    fun pauseGame() { glView.onPause(); lucia.pauseViewer() }
+    fun resumeGame() { glView.onResume(); lucia.resumeViewer() }
 }
 
 private class JoystickHud(context: Context, private val onMove: (Float, Float, Boolean) -> Unit) : View(context) {
@@ -122,6 +136,88 @@ private class JoystickHud(context: Context, private val onMove: (Float, Float, B
             }
         }
         return active || runPointer
+    }
+}
+
+
+/**
+ * Transparent Filament layer for the user-supplied GLB character.
+ * The city remains rendered by the existing OpenGL ES 2.0 renderer underneath.
+ */
+private class LuciaOverlay(context: Context) : SurfaceView(context), Choreographer.FrameCallback {
+    private var viewer: ModelViewer? = null
+    private var framePosted = false
+    private var targetYaw = 0f
+    private var currentYaw = 0f
+    private var running = false
+
+    init {
+        setZOrderMediaOverlay(true)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (viewer == null) {
+            val v = ModelViewer(this, manipulator = null)
+            v.view.blendMode = View.BlendMode.TRANSLUCENT
+            v.renderer.clearOptions = Renderer.ClearOptions().apply {
+                clear = true
+                clearColor = floatArrayOf(0f, 0f, 0f, 0f)
+            }
+            v.scene.addEntity(v.light)
+            val bytes = context.assets.open("gta_6_lucia.glb").use { it.readBytes() }
+            v.loadModelGlb(ByteBuffer.wrap(bytes))
+            v.transformToUnitCube()
+            viewer = v
+        }
+        resumeViewer()
+    }
+
+    fun setJoystick(x: Float, y: Float, run: Boolean) {
+        running = run
+        if (kotlin.math.abs(x) + kotlin.math.abs(y) > 0.12f) {
+            targetYaw = Math.toDegrees(kotlin.math.atan2(x, -y).toDouble()).toFloat()
+        }
+    }
+
+    fun pauseViewer() {
+        if (framePosted) {
+            Choreographer.getInstance().removeFrameCallback(this)
+            framePosted = false
+        }
+    }
+
+    fun resumeViewer() {
+        if (!isAttachedToWindow || framePosted || viewer == null) return
+        framePosted = true
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        framePosted = false
+        val v = viewer ?: return
+        val delta = targetYaw - currentYaw
+        currentYaw += delta.coerceIn(-8f, 8f)
+        val radians = Math.toRadians(currentYaw.toDouble())
+        val radius = if (running) 4.7 else 5.2
+        v.camera.lookAt(
+            kotlin.math.sin(radians) * radius, 0.9, kotlin.math.cos(radians) * radius - 4.0,
+            0.0, 0.0, -4.0,
+            0.0, 1.0, 0.0
+        )
+        v.render(frameTimeNanos)
+        if (isAttachedToWindow) {
+            framePosted = true
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        pauseViewer()
+        viewer?.destroy()
+        viewer = null
+        super.onDetachedFromWindow()
     }
 }
 
@@ -213,28 +309,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
             cube(bx,h+0.04f,bz,2.85f,0.12f,3.25f,0.28f,0.31f,0.34f)
             for (floor in 0 until (h/0.8f).toInt()) cube(bx,0.5f+floor*0.8f,bz+1.615f,0.42f,0.34f,0.035f,0.22f,0.72f,0.88f)
         }
-        // Detailed original low-poly 3D character, with a clear front and readable silhouette.
-        val moving = inputPower > 0.08f
-        val stride = if (isRunning) 0.62f else 0.34f
-        val legSwing = if (moving) kotlin.math.sin(gaitPhase) * stride else 0f
-        val armSwing = if (moving) -legSwing * 0.78f else 0f
-        val bob = if (moving) kotlin.math.abs(kotlin.math.sin(gaitPhase * 2f)) * (if (isRunning) 0.095f else 0.035f) else 0f
-        val yaw = Math.toDegrees(facingAngle.toDouble()).toFloat()
-        cubePart(x,0.91f+bob,z,0.48f,0.62f,0.27f,0.10f,0.24f,0.78f,yaw)
-        cubePart(x,0.68f+bob,z,0.50f,0.13f,0.29f,0.07f,0.13f,0.42f,yaw)
-        cubePart(x,1.27f+bob,z,0.17f,0.13f,0.17f,0.72f,0.46f,0.32f,yaw)
-        cubePart(x,1.49f+bob,z,0.34f,0.38f,0.30f,0.78f,0.53f,0.38f,yaw)
-        cubePart(x,1.68f+bob,z+0.015f,0.35f,0.12f,0.31f,0.12f,0.075f,0.045f,yaw)
-        cubePart(x-0.075f,1.51f+bob,z-0.151f,0.035f,0.035f,0.018f,0.08f,0.07f,0.06f,yaw)
-        cubePart(x+0.075f,1.51f+bob,z-0.151f,0.035f,0.035f,0.018f,0.08f,0.07f,0.06f,yaw)
-        cubeLimb(x-0.34f,0.91f+bob,z,0.16f,0.48f,0.17f,0.10f,0.22f,0.70f,yaw,armSwing)
-        cubeLimb(x+0.34f,0.91f+bob,z,0.16f,0.48f,0.17f,0.10f,0.22f,0.70f,yaw,-armSwing)
-        cubePart(x-0.34f,0.64f+bob,z-0.015f,0.14f,0.13f,0.14f,0.72f,0.46f,0.32f,yaw)
-        cubePart(x+0.34f,0.64f+bob,z-0.015f,0.14f,0.13f,0.14f,0.72f,0.46f,0.32f,yaw)
-        cubeLimb(x-0.14f,0.34f+bob,z,0.19f,0.48f,0.20f,0.13f,0.15f,0.22f,yaw,legSwing)
-        cubeLimb(x+0.14f,0.34f+bob,z,0.19f,0.48f,0.20f,0.13f,0.15f,0.22f,yaw,-legSwing)
-        cubePart(x-0.14f,0.085f+bob,z-0.055f,0.21f,0.13f,0.32f,0.055f,0.06f,0.075f,yaw)
-        cubePart(x+0.14f,0.085f+bob,z-0.055f,0.21f,0.13f,0.32f,0.055f,0.06f,0.075f,yaw)
+        // The Lucia GLB is rendered in a transparent Filament overlay above this city view.
     }
 
     private fun cubePart(x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,r: Float,g: Float,b: Float,yaw: Float) {
