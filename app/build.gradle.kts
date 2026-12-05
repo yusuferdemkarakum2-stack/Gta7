@@ -12,11 +12,6 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
-    sourceSets {
-        getByName("main") {
-            assets.srcDir("../assets/models")
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -26,7 +21,4 @@ android {
     }
 }
 dependencies {
-    implementation("com.google.android.filament:filament-android:1.56.0")
-    implementation("com.google.android.filament:gltfio-android:1.56.0")
-    implementation("com.google.android.filament:filament-utils-android:1.56.0")
 }
