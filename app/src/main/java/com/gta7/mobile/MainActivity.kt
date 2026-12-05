@@ -13,6 +13,8 @@ import android.view.SurfaceView
 import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import com.google.android.filament.Filament
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.Manipulator
@@ -33,13 +35,41 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         // Filament native libraries must be initialized before ModelViewer/Engine creation.
-        Filament.init()
-        game = LuciaGameView(this)
-        setContentView(game)
+        try {
+            Filament.init()
+            game = LuciaGameView(this)
+            setContentView(game)
+        } catch (error: Throwable) {
+            showFatalError(error)
+        }
+    }
+
+    private fun showFatalError(error: Throwable) {
+        val details = buildString {
+            appendLine("GTA7 BASLATMA HATASI")
+            appendLine()
+            appendLine(error.javaClass.name + ": " + (error.message ?: "(mesaj yok)"))
+            appendLine()
+            error.stackTraceToString().lines().take(45).forEach { appendLine(it) }
+            appendLine()
+            appendLine("Hata metnini secip kopyalayarak gelistiriciye gonderebilirsin.")
+        }
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(Color.rgb(18, 20, 25))
+        val text = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(20, 24, 20, 24)
+            setTextIsSelectable(true)
+            text = details
+        }
+        scroll.addView(text)
+        setContentView(scroll)
+        android.util.Log.e("GTA7_FATAL", details, error)
     }
 
     override fun onPause() {
-        game.stopLoop()
+        if (::game.isInitialized) game.stopLoop()
         super.onPause()
     }
 
@@ -144,12 +174,12 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                         require(boneBases.size >= 4) { "Lucia skeleton joints were not found" }
                         modelReady = true
                         hud.setStatus("LUCIA HAZIR")
-                    } catch (_: Exception) {
-                        hud.setStatus("MODEL YUKLENEMEDI")
+                    } catch (error: Throwable) {
+                        showDiagnostic("MODEL YUKLEME HATASI", error)
                     }
                 }
-            } catch (_: Exception) {
-                post { hud.setStatus("MODEL DOSYASI YOK") }
+            } catch (error: Throwable) {
+                post { showDiagnostic("MODEL DOSYASI OKUNAMADI", error) }
             }
         }.start()
     }
@@ -193,13 +223,43 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
             try {
                 viewer.render(frameTimeNanos)
             } catch (error: Throwable) {
-                hud.setStatus("GRAFIK HATASI")
+                showDiagnostic("GRAFIK / RENDER HATASI", error)
                 stopLoop()
                 android.util.Log.e("GTA7", "Filament render failed", error)
                 return
             }
         }
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun showDiagnostic(title: String, error: Throwable) {
+        val details = buildString {
+            appendLine("GTA7 - " + title)
+            appendLine()
+            appendLine(error.javaClass.name + ": " + (error.message ?: "(mesaj yok)"))
+            appendLine()
+            error.stackTraceToString().lines().take(55).forEach { appendLine(it) }
+            appendLine()
+            appendLine("Hata metnini secip kopyalayarak sohbet ekranina gonderebilirsin.")
+        }
+        post {
+            hud.setStatus(title)
+            val scroll = ScrollView(context).apply {
+                setBackgroundColor(Color.argb(245, 12, 16, 23))
+                isFillViewport = true
+            }
+            val text = TextView(context).apply {
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setPadding(18, 24, 18, 24)
+                setTextIsSelectable(true)
+                this.text = details
+            }
+            scroll.addView(text)
+            if (childCount > 2) removeViewAt(2)
+            addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        android.util.Log.e("GTA7_DIAGNOSTIC", details, error)
     }
 
     private fun updateLuciaTransform() {
