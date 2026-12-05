@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceView
+import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.filament.View as FilamentView
@@ -70,6 +71,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     private var lastFrame = 0L
     private var loopStarted = false
     private var modelReady = false
+    @Volatile private var surfaceReady = false
 
     private val rootBase = FloatArray(16)
     private var rootInstance = 0
@@ -81,6 +83,18 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
     init {
         surface.setZOrderOnTop(false)
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surfaceReady = holder.surface.isValid
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceReady = holder.surface.isValid && width > 0 && height > 0
+                if (surfaceReady) cameraManipulator.setViewport(width, height)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                surfaceReady = false
+            }
+        })
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -171,7 +185,17 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
             cameraManipulator.update(dt)
         }
 
-        viewer.render(frameTimeNanos)
+        // Filament must not render until Android has created a valid EGL surface.
+        if (surfaceReady && surface.holder.surface.isValid) {
+            try {
+                viewer.render(frameTimeNanos)
+            } catch (error: Throwable) {
+                hud.setStatus("GRAFIK HATASI")
+                stopLoop()
+                android.util.Log.e("GTA7", "Filament render failed", error)
+                return
+            }
+        }
         Choreographer.getInstance().postFrameCallback(this)
     }
 
