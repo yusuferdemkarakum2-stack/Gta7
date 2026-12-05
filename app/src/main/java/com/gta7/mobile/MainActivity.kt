@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.filament.Filament
+import com.google.android.filament.LightManager
+import com.google.android.filament.EntityManager
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.Manipulator
 import com.google.android.filament.utils.ModelViewer
@@ -111,6 +113,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
     private val rootBase = FloatArray(16)
     private var rootInstance = 0
+    private val lightEntities = mutableListOf<Int>()
     private val boneBases = mutableMapOf<String, Pair<Int, FloatArray>>()
     private val rotation = FloatArray(16)
     private val rotated = FloatArray(16)
@@ -135,12 +138,26 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         addView(hud, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         viewer.view.setBlendMode(FilamentView.BlendMode.OPAQUE)
+        addLighting()
         viewer.view.setPostProcessingEnabled(false)
         val clearOptions = viewer.renderer.getClearOptions()
         clearOptions.clear = true
         clearOptions.clearColor = floatArrayOf(0.38f, 0.62f, 0.78f, 1.0f)
         viewer.renderer.setClearOptions(clearOptions)
         loadLucia()
+    }
+
+    private fun addLighting() {
+        val engine = viewer.engine
+        val scene = viewer.scene
+        fun addDirectional(r: Float, g: Float, b: Float, lux: Float, dx: Float, dy: Float, dz: Float) {
+            val entity = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.DIRECTIONAL).color(r, g, b).intensity(lux).direction(dx, dy, dz).castShadows(true).build(engine, entity)
+            scene.addEntity(entity)
+            lightEntities.add(entity)
+        }
+        addDirectional(1.0f, 0.94f, 0.84f, 95000f, -0.45f, -1.0f, -0.35f)
+        addDirectional(0.72f, 0.82f, 1.0f, 32000f, 0.55f, -0.35f, 0.65f)
     }
 
     private fun loadLucia() {
@@ -268,7 +285,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     private fun updateLuciaTransform() {
         if (rootInstance == 0) return
         Matrix.setIdentityM(translation, 0)
-        Matrix.translateM(translation, 0, playerX, 1f, playerZ)
+        Matrix.translateM(translation, 0, playerX, 0f, playerZ)
         Matrix.setRotateM(rotation, 0, facing * 180f / PI.toFloat(), 0f, 1f, 0f)
         Matrix.multiplyMM(rotated, 0, rotation, 0, rootBase, 0)
         Matrix.multiplyMM(rootMatrix, 0, translation, 0, rotated, 0)
