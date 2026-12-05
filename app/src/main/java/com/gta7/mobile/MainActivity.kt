@@ -212,7 +212,7 @@ private class LuciaOverlay(context: Context) : SurfaceView(context), Choreograph
 
     override fun onDetachedFromWindow() {
         pauseViewer()
-        viewer?.destroy()
+        // ModelViewer has no public destroy() API in this Filament version.
         viewer = null
         super.onDetachedFromWindow()
     }
