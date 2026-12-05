@@ -25,6 +25,7 @@ import com.google.android.filament.utils.Utils
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -37,10 +38,8 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        // Filament native libraries must be initialized before ModelViewer/Engine creation.
         try {
             Filament.init()
-            // Loads filament-utils JNI symbols used by Manipulator.nCreateBuilder().
             Utils.init()
             game = LuciaGameView(this)
             setContentView(game)
@@ -51,7 +50,7 @@ class MainActivity : Activity() {
 
     private fun showFatalError(error: Throwable) {
         val details = buildString {
-            appendLine("GTA7 BASLATMA HATASI")
+            appendLine("GTA 6 FAN - BASLATMA HATASI")
             appendLine()
             appendLine(error.javaClass.name + ": " + (error.message ?: "(mesaj yok)"))
             appendLine()
@@ -70,7 +69,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(text)
         setContentView(scroll)
-        android.util.Log.e("GTA7_FATAL", details, error)
+        android.util.Log.e("GTA6_FATAL", details, error)
     }
 
     override fun onPause() {
@@ -86,9 +85,10 @@ class MainActivity : Activity() {
 
 private class LuciaGameView(context: Context) : FrameLayout(context), Choreographer.FrameCallback {
     private val surface = SurfaceView(context)
+    // Free-look manipulator kept only for initial setup; we drive camera manually for third-person follow.
     private val cameraManipulator = Manipulator.Builder()
-        .targetPosition(0f, 0.85f, -4f)
-        .orbitHomePosition(0f, 2.3f, 0.8f)
+        .targetPosition(0f, 0.9f, 0f)
+        .orbitHomePosition(0f, 2.4f, 4.5f)
         .viewport(max(1, surface.width), max(1, surface.height))
         .build(Manipulator.Mode.ORBIT)
     private val viewer = ModelViewer(surface, manipulator = cameraManipulator)
@@ -121,6 +121,14 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     private val translation = FloatArray(16)
     private val rootMatrix = FloatArray(16)
 
+    // Smooth camera follow
+    private var camX = 0f
+    private var camY = 2.4f
+    private var camZ = 4.5f
+    private var lookX = 0f
+    private var lookY = 0.9f
+    private var lookZ = 0f
+
     init {
         surface.setZOrderOnTop(false)
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -143,7 +151,8 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         viewer.view.setPostProcessingEnabled(false)
         val clearOptions = viewer.renderer.getClearOptions()
         clearOptions.clear = true
-        clearOptions.clearColor = floatArrayOf(0.38f, 0.62f, 0.78f, 1.0f)
+        // Slightly more GTA-like sky
+        clearOptions.clearColor = floatArrayOf(0.42f, 0.58f, 0.72f, 1.0f)
         viewer.renderer.setClearOptions(clearOptions)
         loadLucia()
     }
@@ -153,12 +162,18 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
         val scene = viewer.scene
         fun addDirectional(r: Float, g: Float, b: Float, lux: Float, dx: Float, dy: Float, dz: Float) {
             val entity = EntityManager.get().create()
-            LightManager.Builder(LightManager.Type.DIRECTIONAL).color(r, g, b).intensity(lux).direction(dx, dy, dz).castShadows(true).build(engine, entity)
+            LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(r, g, b)
+                .intensity(lux)
+                .direction(dx, dy, dz)
+                .castShadows(true)
+                .build(engine, entity)
             scene.addEntity(entity)
             lightEntities.add(entity)
         }
+        // Warm key light + cooler fill
         addDirectional(1.0f, 0.94f, 0.84f, 95000f, -0.45f, -1.0f, -0.35f)
-        addDirectional(0.72f, 0.82f, 1.0f, 32000f, 0.55f, -0.35f, 0.65f)
+        addDirectional(0.72f, 0.82f, 1.0f, 28000f, 0.55f, -0.35f, 0.65f)
     }
 
     private fun loadLucia() {
@@ -176,7 +191,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                         val base = tm.getTransform(rootInstance, FloatArray(16))
                         System.arraycopy(base, 0, rootBase, 0, 16)
 
-                        // Animate Lucia's own skin joints, not a substitute box character.
+                        // Lucia skeleton joints used for procedural walk cycle
                         val jointNames = listOf(
                             "root hips_239", "pelvis_33",
                             "spine lower_238", "spine upper_237",
@@ -205,7 +220,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                         }
                         require(boneBases.size >= 4) { "Lucia skeleton joints were not found" }
                         modelReady = true
-                        hud.setStatus("LUCIA HAZIR")
+                        hud.setStatus("FAN GTA 6 - LUCIA HAZIR")
                     } catch (error: Throwable) {
                         showDiagnostic("MODEL YUKLEME HATASI", error)
                     }
@@ -228,37 +243,64 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
             val power = sqrt(ix * ix + iy * iy).coerceAtMost(1f)
             val moving = power > 0.08f
             if (moving) {
-                val speed = if (running) 2.8f else 1.55f
+                val speed = if (running) 3.1f else 1.65f
                 val moveX = ix * speed * dt
                 val moveZ = iy * speed * dt
-                playerX = (playerX + moveX).coerceIn(-24f, 24f)
-                playerZ = (playerZ + moveZ).coerceIn(-24f, 24f)
+                playerX = (playerX + moveX).coerceIn(-30f, 30f)
+                playerZ = (playerZ + moveZ).coerceIn(-30f, 30f)
                 facing = atan2(moveX, -moveZ)
-                gait += dt * if (running) 10.5f else 7.2f
+                gait += dt * if (running) 11.2f else 7.6f
+            } else {
+                // Slowly settle gait so idle pose is clean
+                gait *= 0.92f
             }
 
             updateLuciaTransform()
             updateLuciaWalk(moving)
-            cameraManipulator.update(dt)
+            updateFollowCamera(dt)
         }
 
-        // Filament must not render until Android has created a valid EGL surface.
         if (surfaceReady && surface.holder.surface.isValid) {
             try {
                 viewer.render(frameTimeNanos)
             } catch (error: Throwable) {
                 showDiagnostic("GRAFIK / RENDER HATASI", error)
                 stopLoop()
-                android.util.Log.e("GTA7", "Filament render failed", error)
+                android.util.Log.e("GTA6", "Filament render failed", error)
                 return
             }
         }
         Choreographer.getInstance().postFrameCallback(this)
     }
 
+    private fun updateFollowCamera(dt: Float) {
+        // Third-person camera behind and slightly above Lucia
+        val back = 4.2f
+        val height = 2.15f
+        val lookHeight = 1.05f
+        val targetCamX = playerX - sin(facing) * back
+        val targetCamZ = playerZ + cos(facing) * back
+        val targetCamY = height
+        val targetLookX = playerX
+        val targetLookY = lookHeight
+        val targetLookZ = playerZ
+
+        val smooth = (1f - Math.exp((-8.0 * dt).toDouble())).toFloat()
+        camX += (targetCamX - camX) * smooth
+        camY += (targetCamY - camY) * smooth
+        camZ += (targetCamZ - camZ) * smooth
+        lookX += (targetLookX - lookX) * smooth
+        lookY += (targetLookY - lookY) * smooth
+        lookZ += (targetLookZ - lookZ) * smooth
+
+        // Drive the manipulator look-at so Filament camera follows
+        cameraManipulator.lookAt(camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
+        cameraManipulator.update(dt)
+    }
+
     private fun showDiagnostic(title: String, error: Throwable) {
         val details = buildString {
-            appendLine("GTA7 - " + title)
+            appendLine("GTA 6 FAN - " + title)
             appendLine()
             appendLine(error.javaClass.name + ": " + (error.message ?: "(mesaj yok)"))
             appendLine()
@@ -283,16 +325,14 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
             if (childCount > 2) removeViewAt(2)
             addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        android.util.Log.e("GTA7_DIAGNOSTIC", details, error)
+        android.util.Log.e("GTA6_DIAGNOSTIC", details, error)
     }
 
     private fun updateLuciaTransform() {
         if (rootInstance == 0) return
-        // Keep the pelvis centered over the feet. Vertical motion is only a tiny
-        // double-support bounce; lateral hip swaying is intentionally removed.
         val moving = sqrt(inputX * inputX + inputY * inputY) > 0.08f
-        val bodyBob = if (moving) kotlin.math.abs(sin(gait * 2f)) * 0.012f else 0f
-        val bodyRoll = if (moving) -sin(gait) * 0.45f else 0f
+        val bodyBob = if (moving) kotlin.math.abs(sin(gait * 2f)) * 0.018f else 0f
+        val bodyRoll = if (moving) -sin(gait) * 0.55f else 0f
 
         Matrix.setIdentityM(translation, 0)
         Matrix.translateM(translation, 0, playerX, bodyBob, playerZ)
@@ -305,58 +345,55 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     }
 
     private fun updateLuciaWalk(moving: Boolean) {
-        // Full-body procedural walk cycle applied to Lucia's actual skin joints.
-        // One complete gait is a left/right step pair; limbs move in opposition,
-        // knees fold only during swing, and the ankle/toe roll prepares foot contact.
+        // Full-body procedural walk / run cycle on Lucia's real skeleton
         val phase = if (moving) gait else 0f
         val wave = sin(phase)
         val opposite = sin(phase + PI.toFloat())
-        val stride = if (running) 32f else 23f
-        val kneeAmount = if (running) 43f else 30f
-        val armAmount = if (running) 25f else 17f
+        val stride = if (running) 34f else 24f
+        val kneeAmount = if (running) 48f else 32f
+        val armAmount = if (running) 28f else 18f
 
         val leftThigh = wave * stride
         val rightThigh = opposite * stride
         val leftKnee = max(0f, sin(phase - 0.55f)) * kneeAmount
         val rightKnee = max(0f, sin(phase + PI.toFloat() - 0.55f)) * kneeAmount
 
+        // Legs
         setJointRotation("leg left thigh_16", leftThigh)
-        setJointRotation("leg left thigh twist_15", wave * 2.0f)
+        setJointRotation("leg left thigh twist_15", wave * 2.2f)
         setJointRotation("leg left knee_14", leftKnee)
-        setJointRotation("leg left ankle_13", -leftKnee * 0.38f - max(0f, -wave) * 5f)
-        setJointRotation("leg left metatarsals_12", max(0f, -wave) * 9f)
-        setJointRotation("leg left toes_11", max(0f, -wave) * 4f)
+        setJointRotation("leg left ankle_13", -leftKnee * 0.40f - max(0f, -wave) * 6f)
+        setJointRotation("leg left metatarsals_12", max(0f, -wave) * 10f)
+        setJointRotation("leg left toes_11", max(0f, -wave) * 5f)
 
         setJointRotation("leg right thigh_32", rightThigh)
-        setJointRotation("leg right thigh twist_31", opposite * 2.0f)
+        setJointRotation("leg right thigh twist_31", opposite * 2.2f)
         setJointRotation("leg right knee_30", rightKnee)
-        setJointRotation("leg right ankle_29", -rightKnee * 0.38f - max(0f, -opposite) * 5f)
-        setJointRotation("leg right metatarsals_28", max(0f, -opposite) * 9f)
-        setJointRotation("leg right toes_27", max(0f, -opposite) * 4f)
+        setJointRotation("leg right ankle_29", -rightKnee * 0.40f - max(0f, -opposite) * 6f)
+        setJointRotation("leg right metatarsals_28", max(0f, -opposite) * 10f)
+        setJointRotation("leg right toes_27", max(0f, -opposite) * 5f)
 
-        // Natural counter-swing: opposite arm to the advancing leg, with a
-        // restrained elbow bend instead of stiff straight arms.
+        // Arms (counter swing)
         setJointRotation("arm left shoulder 1_60", -wave * armAmount)
-        setJointRotation("arm left shoulder 2_57", -wave * armAmount * 0.30f)
-        setJointRotation("arm left shoulder twist_56", -wave * 2.5f)
-        setJointRotation("arm left elbow_55", 8f + max(0f, wave) * 8f)
-        setJointRotation("arm left wrist_53", -wave * 2f)
+        setJointRotation("arm left shoulder 2_57", -wave * armAmount * 0.32f)
+        setJointRotation("arm left shoulder twist_56", -wave * 2.8f)
+        setJointRotation("arm left elbow_55", 10f + max(0f, wave) * 10f)
+        setJointRotation("arm left wrist_53", -wave * 2.5f)
 
         setJointRotation("arm right shoulder 1_94", -opposite * armAmount)
-        setJointRotation("arm right shoulder 2_91", -opposite * armAmount * 0.30f)
-        setJointRotation("arm right shoulder twist_90", -opposite * 2.5f)
-        setJointRotation("arm right elbow_89", 8f + max(0f, opposite) * 8f)
-        setJointRotation("arm right wrist_87", -opposite * 2f)
+        setJointRotation("arm right shoulder 2_91", -opposite * armAmount * 0.32f)
+        setJointRotation("arm right shoulder twist_90", -opposite * 2.8f)
+        setJointRotation("arm right elbow_89", 10f + max(0f, opposite) * 10f)
+        setJointRotation("arm right wrist_87", -opposite * 2.5f)
 
-        // Stabilize the upper body over the pelvis; only a tiny natural counter
-        // rotation is used, not an exaggerated hip sway.
-        setJointRotation("pelvis_33", wave * 1.4f, 0f, 1f, 0f)
-        setJointRotation("spine lower_238", -wave * 1.0f, 0f, 0f, 1f)
-        setJointRotation("spine upper_237", wave * 0.65f, 0f, 0f, 1f)
-        setJointRotation("chest lower_236", -wave * 0.45f, 0f, 0f, 1f)
-        setJointRotation("chest upper_233", wave * 0.35f, 0f, 0f, 1f)
-        setJointRotation("head neck lower_232", -wave * 0.25f, 0f, 0f, 1f)
-        setJointRotation("head neck middle_231", wave * 0.15f, 0f, 0f, 1f)
+        // Torso / head subtle counter motion
+        setJointRotation("pelvis_33", wave * 1.6f, 0f, 1f, 0f)
+        setJointRotation("spine lower_238", -wave * 1.1f, 0f, 0f, 1f)
+        setJointRotation("spine upper_237", wave * 0.70f, 0f, 0f, 1f)
+        setJointRotation("chest lower_236", -wave * 0.50f, 0f, 0f, 1f)
+        setJointRotation("chest upper_233", wave * 0.40f, 0f, 0f, 1f)
+        setJointRotation("head neck lower_232", -wave * 0.30f, 0f, 0f, 1f)
+        setJointRotation("head neck middle_231", wave * 0.18f, 0f, 0f, 1f)
 
         viewer.animator?.updateBoneMatrices()
     }
@@ -401,7 +438,7 @@ private class LuciaHud(context: Context, private val onMove: (Float, Float, Bool
     private var active = false
     private var runHeld = false
     private var isRunning = false
-    private var status = "LUCIA YUKLENIYOR"
+    private var status = "LUCIA YUKLENIYOR..."
 
     fun setStatus(value: String) {
         status = value
@@ -411,24 +448,26 @@ private class LuciaHud(context: Context, private val onMove: (Float, Float, Bool
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(80, 8, 14, 22)
-        canvas.drawRoundRect(16f * density, 12f * density, 190f * density, 42f * density, 12f, 12f, paint)
+        paint.color = Color.argb(90, 8, 14, 22)
+        canvas.drawRoundRect(14f * density, 10f * density, 220f * density, 42f * density, 12f, 12f, paint)
         paint.color = Color.WHITE
         paint.textSize = 12f * density
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(status, 103f * density, 31f * density, paint)
+        canvas.drawText(status, 117f * density, 30f * density, paint)
 
-        paint.color = Color.argb(85, 12, 18, 28)
+        // Virtual stick
+        paint.color = Color.argb(90, 12, 18, 28)
         canvas.drawCircle(centerX, centerY, radius, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f * density
-        paint.color = Color.argb(170, 235, 242, 248)
+        paint.strokeWidth = 2.2f * density
+        paint.color = Color.argb(180, 235, 242, 248)
         canvas.drawCircle(centerX, centerY, radius, paint)
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(190, 235, 240, 246)
+        paint.color = Color.argb(200, 235, 240, 246)
         canvas.drawCircle(centerX + stickX * radius * 0.62f, centerY + stickY * radius * 0.62f, radius * 0.36f, paint)
 
-        paint.color = Color.argb(if (isRunning) 220 else 145, 20, 28, 40)
+        // Run button
+        paint.color = Color.argb(if (isRunning) 230 else 150, 20, 28, 40)
         canvas.drawCircle(runX, runY, 46f * density, paint)
         paint.color = Color.WHITE
         paint.textSize = 14f * density
