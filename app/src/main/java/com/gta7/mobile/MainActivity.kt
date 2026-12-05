@@ -222,14 +222,6 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
                 playerX = (playerX + moveX).coerceIn(-24f, 24f)
                 playerZ = (playerZ + moveZ).coerceIn(-24f, 24f)
                 facing = atan2(moveX, -moveZ)
-                val cx = max(1, surface.width) / 2
-                val cy = max(1, surface.height) / 2
-                cameraManipulator.grabBegin(cx, cy, true)
-                cameraManipulator.grabUpdate(
-                    cx - (moveX * surface.width * 0.18f).toInt(),
-                    cy + (moveZ * surface.height * 0.18f).toInt()
-                )
-                cameraManipulator.grabEnd()
                 gait += dt * if (running) 10.5f else 7.2f
             }
 
@@ -294,16 +286,17 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
     private fun updateLuciaWalk(moving: Boolean) {
         val phase = if (moving) sin(gait) else 0f
-        val stride = if (running) 34f else 23f
-        val kneeLeft = if (moving) max(0f, -phase) * (if (running) 48f else 28f) else 0f
-        val kneeRight = if (moving) max(0f, phase) * (if (running) 48f else 28f) else 0f
-
-        setJointRotation("leg left thigh_16", phase * stride)
-        setJointRotation("leg right thigh_32", -phase * stride)
+        val stride = if (running) 38f else 27f
+        val leftSwing = phase
+        val rightSwing = -phase
+        val kneeLeft = if (moving) max(0f, -leftSwing) * (if (running) 62f else 42f) else 0f
+        val kneeRight = if (moving) max(0f, -rightSwing) * (if (running) 62f else 42f) else 0f
+        setJointRotation("leg left thigh_16", leftSwing * stride)
+        setJointRotation("leg right thigh_32", rightSwing * stride)
         setJointRotation("leg left knee_14", kneeLeft)
         setJointRotation("leg right knee_30", kneeRight)
-        setJointRotation("arm left shoulder 1_60", -phase * stride * 0.58f)
-        setJointRotation("arm right shoulder 1_94", phase * stride * 0.58f)
+        setJointRotation("arm left shoulder 1_60", -leftSwing * stride * 0.72f)
+        setJointRotation("arm right shoulder 1_94", -rightSwing * stride * 0.72f)
         viewer.animator?.updateBoneMatrices()
     }
 
