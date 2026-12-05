@@ -178,12 +178,23 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
                         // Animate Lucia's own skin joints, not a substitute box character.
                         val jointNames = listOf(
-                            "leg left thigh_16",
-                            "leg right thigh_32",
-                            "leg left knee_14",
-                            "leg right knee_30",
-                            "arm left shoulder 1_60",
-                            "arm right shoulder 1_94"
+                            "root hips_239", "pelvis_33",
+                            "spine lower_238", "spine upper_237",
+                            "chest lower_236", "chest upper_233",
+                            "leg left thigh_16", "leg left thigh twist_15",
+                            "leg left knee_14", "leg left ankle_13",
+                            "leg left metatarsals_12", "leg left toes_11",
+                            "leg right thigh_32", "leg right thigh twist_31",
+                            "leg right knee_30", "leg right ankle_29",
+                            "leg right metatarsals_28", "leg right toes_27",
+                            "arm left shoulder 1_60", "arm left shoulder 2_57",
+                            "arm left shoulder twist_56", "arm left elbow_55",
+                            "arm left wrist_53",
+                            "arm right shoulder 1_94", "arm right shoulder 2_91",
+                            "arm right shoulder twist_90", "arm right elbow_89",
+                            "arm right wrist_87",
+                            "head neck lower_232", "head neck middle_231",
+                            "head neck upper_230"
                         )
                         for (name in jointNames) {
                             val entity = asset.getFirstEntityByName(name)
@@ -277,21 +288,14 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
     private fun updateLuciaTransform() {
         if (rootInstance == 0) return
-        // Subtle gait-driven hip shift and body roll make the walk feel less like
-        // sliding: the pelvis shifts side-to-side twice per stride and the body
-        // counterbalances with a small roll. Keep the effect subtle for stability.
+        // Keep the pelvis centered over the feet. Vertical motion is only a tiny
+        // double-support bounce; lateral hip swaying is intentionally removed.
         val moving = sqrt(inputX * inputX + inputY * inputY) > 0.08f
-        val sideSway = if (moving) sin(gait * 2f) * 0.035f else 0f
-        val bodyBob = if (moving) kotlin.math.abs(sin(gait * 2f)) * 0.025f else 0f
-        val bodyRoll = if (moving) -sin(gait * 2f) * 2.2f else 0f
+        val bodyBob = if (moving) kotlin.math.abs(sin(gait * 2f)) * 0.012f else 0f
+        val bodyRoll = if (moving) -sin(gait) * 0.45f else 0f
 
         Matrix.setIdentityM(translation, 0)
-        Matrix.translateM(
-            translation, 0,
-            playerX + sideSway * kotlin.math.cos(facing),
-            bodyBob,
-            playerZ + sideSway * kotlin.math.sin(facing)
-        )
+        Matrix.translateM(translation, 0, playerX, bodyBob, playerZ)
         Matrix.setRotateM(rotation, 0, facing * 180f / PI.toFloat(), 0f, 1f, 0f)
         Matrix.setRotateM(swayRotation, 0, bodyRoll, 0f, 0f, 1f)
         Matrix.multiplyMM(rotated, 0, rotation, 0, swayRotation, 0)
@@ -301,27 +305,71 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     }
 
     private fun updateLuciaWalk(moving: Boolean) {
-        val phase = if (moving) sin(gait) else 0f
-        val stride = if (running) 34f else 25f
-        // Opposing thigh swings, delayed knee flexion and counter-swinging arms.
-        // Knee flexion peaks while that foot is travelling backward, then releases
-        // before contact to avoid the stiff, permanently bent-leg look.
-        val leftSwing = phase
-        val rightSwing = -phase
-        val kneeLeft = if (moving) max(0f, -sin(gait - 0.45f)) * (if (running) 58f else 38f) else 0f
-        val kneeRight = if (moving) max(0f, -sin(gait + PI.toFloat() - 0.45f)) * (if (running) 58f else 38f) else 0f
-        setJointRotation("leg left thigh_16", leftSwing * stride)
-        setJointRotation("leg right thigh_32", rightSwing * stride)
-        setJointRotation("leg left knee_14", kneeLeft)
-        setJointRotation("leg right knee_30", kneeRight)
-        setJointRotation("arm left shoulder 1_60", -leftSwing * stride * 0.72f)
-        setJointRotation("arm right shoulder 1_94", -rightSwing * stride * 0.72f)
+        // Full-body procedural walk cycle applied to Lucia's actual skin joints.
+        // One complete gait is a left/right step pair; limbs move in opposition,
+        // knees fold only during swing, and the ankle/toe roll prepares foot contact.
+        val phase = if (moving) gait else 0f
+        val wave = sin(phase)
+        val opposite = sin(phase + PI.toFloat())
+        val stride = if (running) 32f else 23f
+        val kneeAmount = if (running) 43f else 30f
+        val armAmount = if (running) 25f else 17f
+
+        val leftThigh = wave * stride
+        val rightThigh = opposite * stride
+        val leftKnee = max(0f, sin(phase - 0.55f)) * kneeAmount
+        val rightKnee = max(0f, sin(phase + PI.toFloat() - 0.55f)) * kneeAmount
+
+        setJointRotation("leg left thigh_16", leftThigh)
+        setJointRotation("leg left thigh twist_15", wave * 2.0f)
+        setJointRotation("leg left knee_14", leftKnee)
+        setJointRotation("leg left ankle_13", -leftKnee * 0.38f - max(0f, -wave) * 5f)
+        setJointRotation("leg left metatarsals_12", max(0f, -wave) * 9f)
+        setJointRotation("leg left toes_11", max(0f, -wave) * 4f)
+
+        setJointRotation("leg right thigh_32", rightThigh)
+        setJointRotation("leg right thigh twist_31", opposite * 2.0f)
+        setJointRotation("leg right knee_30", rightKnee)
+        setJointRotation("leg right ankle_29", -rightKnee * 0.38f - max(0f, -opposite) * 5f)
+        setJointRotation("leg right metatarsals_28", max(0f, -opposite) * 9f)
+        setJointRotation("leg right toes_27", max(0f, -opposite) * 4f)
+
+        // Natural counter-swing: opposite arm to the advancing leg, with a
+        // restrained elbow bend instead of stiff straight arms.
+        setJointRotation("arm left shoulder 1_60", -wave * armAmount)
+        setJointRotation("arm left shoulder 2_57", -wave * armAmount * 0.30f)
+        setJointRotation("arm left shoulder twist_56", -wave * 2.5f)
+        setJointRotation("arm left elbow_55", 8f + max(0f, wave) * 8f)
+        setJointRotation("arm left wrist_53", -wave * 2f)
+
+        setJointRotation("arm right shoulder 1_94", -opposite * armAmount)
+        setJointRotation("arm right shoulder 2_91", -opposite * armAmount * 0.30f)
+        setJointRotation("arm right shoulder twist_90", -opposite * 2.5f)
+        setJointRotation("arm right elbow_89", 8f + max(0f, opposite) * 8f)
+        setJointRotation("arm right wrist_87", -opposite * 2f)
+
+        // Stabilize the upper body over the pelvis; only a tiny natural counter
+        // rotation is used, not an exaggerated hip sway.
+        setJointRotation("pelvis_33", wave * 1.4f, 0f, 1f, 0f)
+        setJointRotation("spine lower_238", -wave * 1.0f, 0f, 0f, 1f)
+        setJointRotation("spine upper_237", wave * 0.65f, 0f, 0f, 1f)
+        setJointRotation("chest lower_236", -wave * 0.45f, 0f, 0f, 1f)
+        setJointRotation("chest upper_233", wave * 0.35f, 0f, 0f, 1f)
+        setJointRotation("head neck lower_232", -wave * 0.25f, 0f, 0f, 1f)
+        setJointRotation("head neck middle_231", wave * 0.15f, 0f, 0f, 1f)
+
         viewer.animator?.updateBoneMatrices()
     }
 
-    private fun setJointRotation(name: String, degrees: Float) {
+    private fun setJointRotation(
+        name: String,
+        degrees: Float,
+        axisX: Float = 1f,
+        axisY: Float = 0f,
+        axisZ: Float = 0f
+    ) {
         val joint = boneBases[name] ?: return
-        Matrix.setRotateM(rotation, 0, degrees, 1f, 0f, 0f)
+        Matrix.setRotateM(rotation, 0, degrees, axisX, axisY, axisZ)
         Matrix.multiplyMM(rotated, 0, joint.second, 0, rotation, 0)
         viewer.engine.transformManager.setTransform(joint.first, rotated)
     }
