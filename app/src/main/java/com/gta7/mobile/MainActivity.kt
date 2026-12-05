@@ -12,6 +12,7 @@ import android.opengl.Matrix
 import android.view.Choreographer
 import android.view.SurfaceView
 import com.google.android.filament.Renderer
+import com.google.android.filament.Filament
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.ModelViewer
 import android.os.Bundle
@@ -27,6 +28,9 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 class MainActivity : Activity() {
+    companion object {
+        init { Filament.init() }
+    }
     private lateinit var game: GameView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
