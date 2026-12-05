@@ -117,6 +117,7 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
     private val boneBases = mutableMapOf<String, Pair<Int, FloatArray>>()
     private val rotation = FloatArray(16)
     private val rotated = FloatArray(16)
+    private val swayRotation = FloatArray(16)
     private val translation = FloatArray(16)
     private val rootMatrix = FloatArray(16)
 
@@ -276,21 +277,39 @@ private class LuciaGameView(context: Context) : FrameLayout(context), Choreograp
 
     private fun updateLuciaTransform() {
         if (rootInstance == 0) return
+        // Subtle gait-driven hip shift and body roll make the walk feel less like
+        // sliding: the pelvis shifts side-to-side twice per stride and the body
+        // counterbalances with a small roll. Keep the effect subtle for stability.
+        val moving = sqrt(inputX * inputX + inputY * inputY) > 0.08f
+        val sideSway = if (moving) sin(gait * 2f) * 0.035f else 0f
+        val bodyBob = if (moving) kotlin.math.abs(sin(gait * 2f)) * 0.025f else 0f
+        val bodyRoll = if (moving) -sin(gait * 2f) * 2.2f else 0f
+
         Matrix.setIdentityM(translation, 0)
-        Matrix.translateM(translation, 0, playerX, 0f, playerZ)
+        Matrix.translateM(
+            translation, 0,
+            playerX + sideSway * kotlin.math.cos(facing),
+            bodyBob,
+            playerZ + sideSway * kotlin.math.sin(facing)
+        )
         Matrix.setRotateM(rotation, 0, facing * 180f / PI.toFloat(), 0f, 1f, 0f)
-        Matrix.multiplyMM(rotated, 0, rotation, 0, rootBase, 0)
-        Matrix.multiplyMM(rootMatrix, 0, translation, 0, rotated, 0)
-        viewer.engine.transformManager.setTransform(rootInstance, rootMatrix)
+        Matrix.setRotateM(swayRotation, 0, bodyRoll, 0f, 0f, 1f)
+        Matrix.multiplyMM(rotated, 0, rotation, 0, swayRotation, 0)
+        Matrix.multiplyMM(rootMatrix, 0, rotated, 0, rootBase, 0)
+        Matrix.multiplyMM(rotated, 0, translation, 0, rootMatrix, 0)
+        viewer.engine.transformManager.setTransform(rootInstance, rotated)
     }
 
     private fun updateLuciaWalk(moving: Boolean) {
         val phase = if (moving) sin(gait) else 0f
-        val stride = if (running) 38f else 27f
+        val stride = if (running) 34f else 25f
+        // Opposing thigh swings, delayed knee flexion and counter-swinging arms.
+        // Knee flexion peaks while that foot is travelling backward, then releases
+        // before contact to avoid the stiff, permanently bent-leg look.
         val leftSwing = phase
         val rightSwing = -phase
-        val kneeLeft = if (moving) max(0f, -leftSwing) * (if (running) 62f else 42f) else 0f
-        val kneeRight = if (moving) max(0f, -rightSwing) * (if (running) 62f else 42f) else 0f
+        val kneeLeft = if (moving) max(0f, -sin(gait - 0.45f)) * (if (running) 58f else 38f) else 0f
+        val kneeRight = if (moving) max(0f, -sin(gait + PI.toFloat() - 0.45f)) * (if (running) 58f else 38f) else 0f
         setJointRotation("leg left thigh_16", leftSwing * stride)
         setJointRotation("leg right thigh_32", rightSwing * stride)
         setJointRotation("leg left knee_14", kneeLeft)
