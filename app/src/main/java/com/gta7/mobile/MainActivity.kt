@@ -9,14 +9,11 @@ import android.graphics.PixelFormat
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
-import android.os.Handler
-import android.os.Looper
 import android.view.Choreographer
 import android.view.SurfaceView
 import com.google.android.filament.Renderer
-import com.google.android.filament.View
+import com.google.android.filament.View as FilamentView
 import com.google.android.filament.utils.ModelViewer
-import java.nio.ByteBuffer
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -160,7 +157,7 @@ private class LuciaOverlay(context: Context) : SurfaceView(context), Choreograph
         super.onAttachedToWindow()
         if (viewer == null) {
             val v = ModelViewer(this, manipulator = null)
-            v.view.blendMode = View.BlendMode.TRANSLUCENT
+            v.view.blendMode = FilamentView.BlendMode.TRANSLUCENT
             v.renderer.clearOptions = Renderer.ClearOptions().apply {
                 clear = true
                 clearColor = floatArrayOf(0f, 0f, 0f, 0f)
