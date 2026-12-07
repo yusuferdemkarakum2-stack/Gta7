@@ -1,0 +1,6 @@
+{
+  "appId": "com.fanmade.vicecity",
+  "appName": "Vice City",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
