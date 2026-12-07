@@ -1,0 +1,51 @@
+name: Vice City Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'vice-city/**'
+      - '.github/workflows/vice-city-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vice-city
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Validate original game files
+        run: |
+          test -s index.html || { echo 'Missing vice-city/index.html from source ZIP'; exit 1; }
+          test -s jason_duval.glb || { echo 'Missing vice-city/jason_duval.glb from source ZIP'; exit 1; }
+          test -s city_assets/source/procedural_city_6.glb || { echo 'Missing city model from source ZIP'; exit 1; }
+      - name: Prepare web assets
+        run: |
+          mkdir -p www
+          cp -R index.html manifest.webmanifest city_assets jason_duval.glb www/
+      - name: Install and configure Capacitor
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+      - name: Build debug APK
+        working-directory: vice-city/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vice-city-debug-apk
+          path: vice-city/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
